@@ -1,5 +1,5 @@
-OpenTTD Decouple patch - sigiex 1.7.8
-=====================================
+OpenTTD Decouple patch - sigiex 1.7.10
+======================================
 
 Modified version of Palo123's Decouple patch (OpenTTD-YPS, branch "Decouple").
 
@@ -71,6 +71,13 @@ Orders
 - Conditional order "Free platforms in station" (trains): number of
   platforms of a chosen station with no train and no reservation; the
   station is picked by clicking it on the map.
+- Order templates (1.7.10): "Go to" dropdown -> "Copy from template...",
+  click any train as the template. A window lists the places its orders
+  use (A, B, C, ...: stations, waypoints, depots and the station of a
+  "free platforms" condition); click a row and then the new place on the
+  map (the next row follows automatically). "Copy orders" copies all
+  orders (conditions, couple/decouple options, timetable) with the places
+  replaced. The copy is not linked to the template.
 
 Other
 - A starting train waits until the track to the next signal is free.

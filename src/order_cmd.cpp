@@ -1427,15 +1427,15 @@ static CommandCost CmdModifyOrderImpl(TileIndex tile, DoCommandFlag flags, uint3
 	Order *order = v->GetOrder(sel_ord);
 	switch (order->GetType()) {
 		case OT_GOTO_STATION:
-			if (mof != MOF_NON_STOP && mof != MOF_STOP_LOCATION && mof != MOF_UNLOAD && mof != MOF_LOAD && mof != MOF_DECOUPLE) return CMD_ERROR;
+			if (mof != MOF_NON_STOP && mof != MOF_STOP_LOCATION && mof != MOF_UNLOAD && mof != MOF_LOAD && mof != MOF_DECOUPLE && mof != MOF_DESTINATION) return CMD_ERROR;
 			break;
 
 		case OT_GOTO_DEPOT:
-			if (mof != MOF_NON_STOP && mof != MOF_DEPOT_ACTION) return CMD_ERROR;
+			if (mof != MOF_NON_STOP && mof != MOF_DEPOT_ACTION && mof != MOF_DESTINATION) return CMD_ERROR;
 			break;
 
 		case OT_GOTO_WAYPOINT:
-			if (mof != MOF_NON_STOP) return CMD_ERROR;
+			if (mof != MOF_NON_STOP && mof != MOF_DESTINATION) return CMD_ERROR;
 			break;
 
 		case OT_CONDITIONAL:
@@ -1454,7 +1454,7 @@ static CommandCost CmdModifyOrderImpl(TileIndex tile, DoCommandFlag flags, uint3
 			return CMD_ERROR;
 	}
 
-	if (mof == MOF_COND_STATION) data = GB(p2, 8, 16);
+	if (mof == MOF_COND_STATION || mof == MOF_DESTINATION) data = GB(p2, 8, 16);
 
 	switch (mof) {
 		default: NOT_REACHED();
@@ -1468,6 +1468,44 @@ static CommandCost CmdModifyOrderImpl(TileIndex tile, DoCommandFlag flags, uint3
 			}
 			break;
 		}
+
+		case MOF_DESTINATION:
+			/* Order templates: only trains. */
+			if (v->type != VEH_TRAIN) return CMD_ERROR;
+			switch (order->GetType()) {
+				case OT_GOTO_STATION: {
+					const Station *st = Station::GetIfValid(data);
+					if (st == NULL) return CMD_ERROR;
+					if (st->owner != OWNER_NONE) {
+						CommandCost ret = CheckOwnership(st->owner);
+						if (ret.Failed()) return ret;
+					}
+					for (const Vehicle *u = v->FirstShared(); u != NULL; u = u->NextShared()) {
+						if (!CanVehicleUseStation(u, st)) return_cmd_error(STR_ERROR_CAN_T_ADD_ORDER);
+					}
+					break;
+				}
+
+				case OT_GOTO_WAYPOINT: {
+					const Waypoint *wp = Waypoint::GetIfValid(data);
+					if (wp == NULL || !(wp->facilities & FACIL_TRAIN)) return CMD_ERROR;
+					CommandCost ret = CheckOwnership(wp->owner);
+					if (ret.Failed()) return ret;
+					break;
+				}
+
+				case OT_GOTO_DEPOT: {
+					if (order->GetDepotActionType() & ODATFB_NEAREST_DEPOT) return CMD_ERROR;
+					const Depot *dp = Depot::GetIfValid(data);
+					if (dp == NULL || !IsRailDepotTile(dp->xy)) return CMD_ERROR;
+					CommandCost ret = CheckOwnership(GetTileOwner(dp->xy));
+					if (ret.Failed()) return ret;
+					break;
+				}
+
+				default: return CMD_ERROR;
+			}
+			break;
 
 		case MOF_SECOND_ORDERS:
 		case MOF_FIRST_ORDERS:
@@ -1673,6 +1711,10 @@ static CommandCost CmdModifyOrderImpl(TileIndex tile, DoCommandFlag flags, uint3
 
 			case MOF_COND_STATION:
 				order->SetConditionStation(data);
+				break;
+
+			case MOF_DESTINATION:
+				order->SetDestination(data);
 				break;
 				
 			case MOF_DECOUPLE_VALUE:

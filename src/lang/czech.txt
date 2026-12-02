@@ -3925,6 +3925,24 @@ STR_ORDER_CONDITIONAL                                           :Podmíněné p�
 STR_ORDER_SHARE                                                 :Sdílet příkazy
 STR_ORDER_REVERSE_PUSH                                          :Otočit (sunout)
 STR_ORDER_REVERSE_RUN_AROUND                                    :Otočit (přepřáhnout lokomotivu)
+STR_ORDER_COPY_TEMPLATE                                         :Kopírovat ze šablony...
+STR_ORDER_TEMPLATE_CAPTION                                      :{WHITE}Kopírovat příkazy: {STRING}{WHITE} ze šablony {STRING}
+STR_ORDER_TEMPLATE_VEHICLE                                      :{VEHICLE}
+STR_ORDER_TEMPLATE_HELP                                         :{BLACK}Klikni na řádek a pak na nové místo v mapě
+STR_ORDER_TEMPLATE_LIST_TOOLTIP                                 :{BLACK}Místa z příkazů šablonového vlaku. Klikni na řádek a pak v mapě na novou stanici, směrování nebo depo. Další řádek se vybere sám
+STR_ORDER_TEMPLATE_FROM                                         :{STRING}: {STRING}
+STR_ORDER_TEMPLATE_TO                                           :{RIGHT_ARROW} {STRING}
+STR_ORDER_TEMPLATE_KEEP                                         :{RIGHT_ARROW} (beze změny)
+STR_ORDER_TEMPLATE_PICK                                         :{RIGHT_ARROW} klikni na nové místo v mapě...
+STR_ORDER_TEMPLATE_STATION                                      :{STATION}
+STR_ORDER_TEMPLATE_WAYPOINT                                     :{WAYPOINT}
+STR_ORDER_TEMPLATE_DEPOT                                        :{DEPOT}
+STR_ORDER_TEMPLATE_GONE                                         :(odstraněno)
+STR_ORDER_TEMPLATE_RESET                                        :{BLACK}Beze změny
+STR_ORDER_TEMPLATE_RESET_TOOLTIP                                :{BLACK}Vybrané místo ponechat stejné jako v šabloně
+STR_ORDER_TEMPLATE_OK                                           :{BLACK}Kopírovat příkazy
+STR_ORDER_TEMPLATE_OK_TOOLTIP                                   :{BLACK}Zkopírovat příkazy šablonového vlaku do tohoto vlaku s vybranými místy
+STR_ERROR_ORDER_TEMPLATE_NO_ORDERS                              :{WHITE}... šablonový vlak nemá žádné příkazy
 STR_ORDERS_DECOUPLE_OWN_ORDERS                                  :Vlastní příkazy
 STR_ORDER_DECOUPLE_OWN_ORDERS                                   :(Vlastní příkazy)
 STR_ORDER_COUPLE_SAME_DEST_BUTTON                               :{BLACK}Stejný cíl

@@ -203,6 +203,7 @@ enum ModifyOrderFlags {
 	MOF_DECOUPLE_SORT,   ///< Toggle: sort the train in a shunting yard.
 	MOF_COUPLE_MAX_WAIT, ///< Go to couple: give up after this many days.
 	MOF_COND_STATION,    ///< Conditional order: the station whose free platforms are counted.
+	MOF_DESTINATION,     ///< Change the destination of a go to station/waypoint/depot order (order templates).
 	MOF_END
 };
 template <> struct EnumPropsT<ModifyOrderFlags> : MakeEnumPropsT<ModifyOrderFlags, byte, MOF_NON_STOP, MOF_END, MOF_END, 8> {};

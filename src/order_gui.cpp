@@ -29,6 +29,11 @@
 #include "hotkeys.h"
 #include "aircraft.h"
 #include "engine_func.h"
+#include "error.h"
+#include "station_map.h"
+#include "rail_map.h"
+#include "depot_base.h"
+#include <vector>
 
 #include "widgets/order_widget.h"
 
@@ -172,6 +177,7 @@ static const StringID _order_goto_dropdown_train[] = {
 	STR_ORDERS_GO_TO_COUPLE,
 	STR_ORDER_REVERSE_PUSH,
 	STR_ORDER_REVERSE_RUN_AROUND,
+	STR_ORDER_COPY_TEMPLATE,
 	INVALID_STRING_ID
 };
 
@@ -573,6 +579,8 @@ enum {
  *
  * For vehicles of other companies, both button rows are not displayed.
  */
+static void ShowOrderTemplateWindow(const Vehicle *v, const Vehicle *templ);
+
 struct OrdersWindow : public Window {
 private:
 	/** Under what reason are we using the PlaceObject functionality? */
@@ -582,6 +590,7 @@ private:
 		OPOS_CONDITIONAL,
 		OPOS_SHARE,
 		OPOS_COND_STATION,
+		OPOS_TEMPLATE,
 		OPOS_END,
 	};
 
@@ -668,6 +677,7 @@ private:
 			HT_NONE,              // OPOS_CONDITIONAL
 			HT_VEHICLE,           // OPOS_SHARE
 			HT_RECT,              // OPOS_COND_STATION
+			HT_VEHICLE,           // OPOS_TEMPLATE
 		};
 		SetObjectToPlaceWnd(ANIMCURSOR_PICKSTATION, PAL_NONE, goto_place_style[type - 1], this);
 		this->goto_type = type;
@@ -1469,6 +1479,7 @@ public:
 						case OPOS_CONDITIONAL: sel =  2; break;
 						case OPOS_SHARE:       sel =  3; break;
 						case OPOS_COND_STATION: sel = -1; break;
+						case OPOS_TEMPLATE:    sel =  8; break;
 						default: NOT_REACHED();
 					}
 					ShowDropDownMenu(this, this->vehicle->type == VEH_AIRCRAFT ? _order_goto_dropdown_aircraft :
@@ -1690,6 +1701,7 @@ public:
 					case 5: this->OrderClick_Couple(); break;
 					case 6: this->OrderClick_Reverse(ORT_PUSH); break;
 					case 7: this->OrderClick_Reverse(ORT_RUN_AROUND); break;
+					case 8: this->OrderClick_Goto(OPOS_TEMPLATE); break;
 					default: NOT_REACHED();
 				}
 				break;
@@ -1810,6 +1822,18 @@ public:
 
 	virtual bool OnVehicleSelect(const Vehicle *v)
 	{
+		if (this->goto_type == OPOS_TEMPLATE) {
+			/* Order template: pick the template train, then let the player map its places. */
+			if (v->type != VEH_TRAIN || v == this->vehicle || v->owner != _local_company) return true;
+			if (v->GetNumOrders() == 0) {
+				ShowErrorMessage(STR_ERROR_CAN_T_COPY_ORDER_LIST, STR_ERROR_ORDER_TEMPLATE_NO_ORDERS, WL_INFO);
+				return true;
+			}
+			ResetObjectToPlace();
+			ShowOrderTemplateWindow(this->vehicle, v);
+			return true;
+		}
+
 		/* v is vehicle getting orders. Only copy/clone orders if vehicle doesn't have any orders yet.
 		 * We disallow copying orders of other vehicles if we already have at least one order entry
 		 * ourself as it easily copies orders of vehicles within a station when we mean the station.
@@ -2088,6 +2112,362 @@ static WindowDesc _other_orders_desc(
 	_nested_other_orders_widgets, lengthof(_nested_other_orders_widgets),
 	&OrdersWindow::hotkeys
 );
+
+/** Kind of a place used by the orders of a template train. */
+enum OrderTemplatePlaceKind {
+	OTPK_STATION,  ///< A station (go to station, or the station of a 'free platforms' condition).
+	OTPK_WAYPOINT, ///< A waypoint.
+	OTPK_DEPOT,    ///< A rail depot.
+};
+
+/** One place (A, B, C, ...) of a template train and what it is replaced with. */
+struct OrderTemplatePlace {
+	OrderTemplatePlaceKind kind; ///< Kind of the place.
+	uint16 orig;                 ///< StationID or DepotID used by the template.
+	uint16 repl;                 ///< Replacement; equal to #orig when unchanged.
+};
+
+/**
+ * Get the place an order of a template train refers to.
+ * @param o The order.
+ * @param[out] kind Kind of the place.
+ * @param[out] id StationID or DepotID of the place.
+ * @return true when the order refers to a place that can be replaced.
+ */
+static bool GetOrderTemplatePlace(const Order *o, OrderTemplatePlaceKind *kind, uint16 *id)
+{
+	switch (o->GetType()) {
+		case OT_GOTO_STATION:
+			*kind = OTPK_STATION;
+			*id = o->GetDestination();
+			return Station::IsValidID(*id);
+
+		case OT_GOTO_WAYPOINT:
+			*kind = OTPK_WAYPOINT;
+			*id = o->GetDestination();
+			return Waypoint::IsValidID(*id);
+
+		case OT_GOTO_DEPOT:
+			if (o->GetDepotActionType() & ODATFB_NEAREST_DEPOT) return false;
+			*kind = OTPK_DEPOT;
+			*id = o->GetDestination();
+			return Depot::IsValidID(*id);
+
+		case OT_CONDITIONAL:
+			if (o->GetConditionVariable() != OCV_FREE_PLATFORMS) return false;
+			*kind = OTPK_STATION;
+			*id = o->GetConditionStation();
+			return Station::IsValidID(*id);
+
+		default:
+			return false;
+	}
+}
+
+/** Window to copy the orders of a template train with its places (A, B, C, ...) replaced. */
+struct OrderTemplateWindow : public Window {
+	VehicleID veh;                           ///< Train getting the orders.
+	VehicleID templ;                         ///< Template train.
+	std::vector<OrderTemplatePlace> places;  ///< Places used by the template, in order of first use.
+	int placing;                             ///< Row being picked on the map, -1 if none.
+	int selected;                            ///< Selected row, -1 if none.
+	uint line_height;                        ///< Height of a row.
+	Scrollbar *vscroll;
+
+	OrderTemplateWindow(WindowDesc *desc, const Vehicle *v, const Vehicle *t) : Window(desc), veh(v->index), templ(t->index), placing(-1), selected(-1), line_height(FONT_HEIGHT_NORMAL + 2)
+	{
+		this->CreateNestedTree();
+		this->vscroll = this->GetScrollbar(WID_OT_SCROLLBAR);
+		this->FinishInitNested(v->index);
+		this->owner = v->owner;
+		this->Rebuild();
+	}
+
+	int FindPlace(OrderTemplatePlaceKind kind, uint16 id) const
+	{
+		for (uint i = 0; i < this->places.size(); i++) {
+			if (this->places[i].kind == kind && this->places[i].orig == id) return i;
+		}
+		return -1;
+	}
+
+	/** (Re)collect the places of the template train, keeping already chosen replacements. */
+	void Rebuild()
+	{
+		std::vector<OrderTemplatePlace> old = this->places;
+		this->places.clear();
+		const Vehicle *t = Vehicle::GetIfValid(this->templ);
+		if (t != NULL) {
+			const Order *o;
+			FOR_VEHICLE_ORDERS(t, o) {
+				OrderTemplatePlaceKind kind;
+				uint16 id;
+				if (!GetOrderTemplatePlace(o, &kind, &id)) continue;
+				if (this->FindPlace(kind, id) >= 0) continue;
+				OrderTemplatePlace p;
+				p.kind = kind;
+				p.orig = id;
+				p.repl = id;
+				for (uint i = 0; i < old.size(); i++) {
+					if (old[i].kind == kind && old[i].orig == id) p.repl = old[i].repl;
+				}
+				this->places.push_back(p);
+			}
+		}
+		this->vscroll->SetCount((int)this->places.size());
+		if (this->selected >= (int)this->places.size()) this->selected = -1;
+		if (this->placing >= (int)this->places.size()) ResetObjectToPlace();
+	}
+
+	/** Set string parameters to show a place; uses 3 parameters starting at \a n. */
+	static void SetPlaceParams(uint n, OrderTemplatePlaceKind kind, uint16 id)
+	{
+		SetDParam(n + 1, id);
+		SetDParam(n + 2, 0);
+		switch (kind) {
+			case OTPK_STATION:
+				SetDParam(n, Station::IsValidID(id) ? STR_ORDER_TEMPLATE_STATION : STR_ORDER_TEMPLATE_GONE);
+				break;
+			case OTPK_WAYPOINT:
+				SetDParam(n, Waypoint::IsValidID(id) ? STR_ORDER_TEMPLATE_WAYPOINT : STR_ORDER_TEMPLATE_GONE);
+				break;
+			case OTPK_DEPOT:
+				SetDParam(n, Depot::IsValidID(id) ? STR_ORDER_TEMPLATE_DEPOT : STR_ORDER_TEMPLATE_GONE);
+				SetDParam(n + 1, VEH_TRAIN);
+				SetDParam(n + 2, id);
+				break;
+		}
+	}
+
+	virtual void SetStringParameters(int widget) const
+	{
+		if (widget != WID_OT_CAPTION) return;
+		SetDParam(0, Vehicle::IsValidID(this->veh) ? STR_ORDER_TEMPLATE_VEHICLE : STR_EMPTY);
+		SetDParam(1, this->veh);
+		SetDParam(2, Vehicle::IsValidID(this->templ) ? STR_ORDER_TEMPLATE_VEHICLE : STR_EMPTY);
+		SetDParam(3, this->templ);
+	}
+
+	virtual void UpdateWidgetSize(int widget, Dimension *size, const Dimension &padding, Dimension *fill, Dimension *resize)
+	{
+		if (widget != WID_OT_LIST) return;
+		this->line_height = FONT_HEIGHT_NORMAL + 2;
+		resize->height = this->line_height;
+		size->height = 8 * this->line_height + WD_FRAMERECT_TOP + WD_FRAMERECT_BOTTOM;
+		size->width = max(size->width, 420U);
+	}
+
+	virtual void OnResize()
+	{
+		this->vscroll->SetCapacityFromWidget(this, WID_OT_LIST, WD_FRAMERECT_TOP + WD_FRAMERECT_BOTTOM);
+	}
+
+	virtual void DrawWidget(const Rect &r, int widget) const
+	{
+		if (widget != WID_OT_LIST) return;
+
+		int left = r.left + WD_FRAMERECT_LEFT;
+		int right = r.right - WD_FRAMERECT_RIGHT;
+		int mid = (left + right) / 2;
+		int y = r.top + WD_FRAMERECT_TOP;
+		for (int i = this->vscroll->GetPosition(); i < (int)this->places.size() && this->vscroll->IsVisible(i); i++) {
+			const OrderTemplatePlace &p = this->places[i];
+			TextColour tc = TC_BLACK;
+			if (i == this->selected) {
+				GfxFillRect(r.left + 1, y, r.right - 1, y + this->line_height - 1, PC_DARK_GREY);
+				tc = TC_WHITE;
+			}
+
+			char letter[8];
+			if (i < 26) {
+				seprintf(letter, lastof(letter), "%c", 'A' + i);
+			} else {
+				seprintf(letter, lastof(letter), "%c%d", 'A' + i % 26, i / 26 + 1);
+			}
+			SetDParamStr(0, letter);
+			SetPlaceParams(1, p.kind, p.orig);
+			DrawString(left, mid - 4, y + 1, STR_ORDER_TEMPLATE_FROM, tc);
+
+			if (i == this->placing) {
+				DrawString(mid, right, y + 1, STR_ORDER_TEMPLATE_PICK, TC_ORANGE);
+			} else if (p.repl == p.orig) {
+				DrawString(mid, right, y + 1, STR_ORDER_TEMPLATE_KEEP, i == this->selected ? TC_WHITE : TC_GREY);
+			} else {
+				SetPlaceParams(0, p.kind, p.repl);
+				DrawString(mid, right, y + 1, STR_ORDER_TEMPLATE_TO, tc);
+			}
+			y += this->line_height;
+		}
+	}
+
+	void StartPlacing(int row)
+	{
+		this->selected = row;
+		SetObjectToPlaceWnd(ANIMCURSOR_PICKSTATION, PAL_NONE, HT_RECT, this);
+		/* Set after SetObjectToPlaceWnd, which aborts any earlier placing of this window. */
+		this->placing = row;
+		this->SetDirty();
+	}
+
+	virtual void OnClick(Point pt, int widget, int click_count)
+	{
+		switch (widget) {
+			case WID_OT_LIST: {
+				int row = this->vscroll->GetScrolledRowFromWidget(pt.y, this, WID_OT_LIST, WD_FRAMERECT_TOP, this->line_height);
+				if (row < 0 || row >= (int)this->places.size()) break;
+				this->StartPlacing(row);
+				break;
+			}
+
+			case WID_OT_RESET:
+				if (this->selected >= 0 && this->selected < (int)this->places.size()) {
+					this->places[this->selected].repl = this->places[this->selected].orig;
+					this->SetDirty();
+				}
+				break;
+
+			case WID_OT_OK:
+				this->Apply();
+				delete this;
+				break;
+
+			case WID_OT_CANCEL:
+				delete this;
+				break;
+		}
+	}
+
+	virtual void OnPlaceObject(Point pt, TileIndex tile)
+	{
+		if (this->placing < 0 || this->placing >= (int)this->places.size()) {
+			ResetObjectToPlace();
+			return;
+		}
+		OrderTemplatePlace &p = this->places[this->placing];
+		uint16 id;
+		switch (p.kind) {
+			case OTPK_STATION: {
+				if (!IsRailStationTile(tile)) return;
+				const Station *st = Station::GetByTile(tile);
+				if (st->owner != _local_company && st->owner != OWNER_NONE) return;
+				id = st->index;
+				break;
+			}
+			case OTPK_WAYPOINT: {
+				if (!IsRailWaypointTile(tile)) return;
+				const Waypoint *wp = Waypoint::GetByTile(tile);
+				if (wp->owner != _local_company) return;
+				id = wp->index;
+				break;
+			}
+			case OTPK_DEPOT:
+				if (!IsRailDepotTile(tile) || !IsTileOwner(tile, _local_company)) return;
+				id = GetDepotIndex(tile);
+				break;
+			default: NOT_REACHED();
+		}
+		p.repl = id;
+
+		/* Go on with the next place, so A, B, C, ... can be clicked one after another. */
+		if (this->placing + 1 < (int)this->places.size()) {
+			this->placing++;
+			this->selected = this->placing;
+			this->vscroll->ScrollTowards(this->placing);
+		} else {
+			ResetObjectToPlace();
+		}
+		this->SetDirty();
+	}
+
+	virtual void OnPlaceObjectAbort()
+	{
+		this->placing = -1;
+		this->SetDirty();
+	}
+
+	virtual void OnTick()
+	{
+		if (!Vehicle::IsValidID(this->veh) || !Vehicle::IsValidID(this->templ)) delete this;
+	}
+
+	/** Copy the orders of the template and replace the places. */
+	void Apply()
+	{
+		const Vehicle *v = Vehicle::GetIfValid(this->veh);
+		const Vehicle *t = Vehicle::GetIfValid(this->templ);
+		if (v == NULL || t == NULL || v == t || v->owner != _local_company || t->owner != _local_company) return;
+		if (t->GetNumOrders() == 0) return;
+
+		this->Rebuild();
+		if (!DoCommandP(v->tile, v->index | CO_COPY << 30, t->index, CMD_CLONE_ORDER | CMD_MSG(STR_ERROR_CAN_T_COPY_ORDER_LIST))) return;
+
+		/* The copy has the same orders, at the same indices, as the template. */
+		std::vector<VehicleOrderID> implicit;
+		VehicleOrderID i = 0;
+		const Order *o;
+		FOR_VEHICLE_ORDERS(t, o) {
+			if (o->IsType(OT_IMPLICIT)) {
+				const Order *next = o->next;
+				if (next == NULL || !next->IsType(OT_DECOUPLE)) implicit.push_back(i);
+			} else {
+				OrderTemplatePlaceKind kind;
+				uint16 id;
+				if (GetOrderTemplatePlace(o, &kind, &id)) {
+					int idx = this->FindPlace(kind, id);
+					if (idx >= 0 && this->places[idx].repl != id) {
+						uint16 repl = this->places[idx].repl;
+						if (o->IsType(OT_CONDITIONAL)) {
+							DoCommandP(v->tile, v->index + (i << 20), MOF_COND_STATION | (uint32)repl << 8, CMD_MODIFY_ORDER | CMD_MSG(STR_ERROR_CAN_T_MODIFY_THIS_ORDER));
+						} else {
+							DoCommandP(v->tile, v->index + (i << 20), MOF_DESTINATION | (uint32)repl << 8, CMD_MODIFY_ORDER | CMD_MSG(STR_ERROR_CAN_T_MODIFY_THIS_ORDER));
+						}
+					}
+				}
+			}
+			i++;
+		}
+
+		/* Implicit orders of the template are of its own route; remove them (last first, indices stay valid). */
+		for (int k = (int)implicit.size() - 1; k >= 0; k--) {
+			DoCommandP(v->tile, v->index, implicit[k], CMD_DELETE_ORDER | CMD_MSG(STR_ERROR_CAN_T_DELETE_THIS_ORDER));
+		}
+	}
+};
+
+static const NWidgetPart _nested_order_template_widgets[] = {
+	NWidget(NWID_HORIZONTAL),
+		NWidget(WWT_CLOSEBOX, COLOUR_GREY),
+		NWidget(WWT_CAPTION, COLOUR_GREY, WID_OT_CAPTION), SetDataTip(STR_ORDER_TEMPLATE_CAPTION, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS),
+	EndContainer(),
+	NWidget(WWT_PANEL, COLOUR_GREY),
+		NWidget(WWT_LABEL, COLOUR_GREY, WID_OT_HELP), SetDataTip(STR_ORDER_TEMPLATE_HELP, STR_NULL), SetFill(1, 0), SetResize(1, 0), SetPadding(2, 2, 2, 2),
+	EndContainer(),
+	NWidget(NWID_HORIZONTAL),
+		NWidget(WWT_PANEL, COLOUR_GREY, WID_OT_LIST), SetMinimalSize(420, 0), SetFill(1, 1), SetResize(1, 1), SetScrollbar(WID_OT_SCROLLBAR), SetDataTip(0x0, STR_ORDER_TEMPLATE_LIST_TOOLTIP), EndContainer(),
+		NWidget(NWID_VSCROLLBAR, COLOUR_GREY, WID_OT_SCROLLBAR),
+	EndContainer(),
+	NWidget(NWID_HORIZONTAL),
+		NWidget(NWID_HORIZONTAL, NC_EQUALSIZE),
+			NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_OT_RESET), SetFill(1, 0), SetResize(1, 0), SetDataTip(STR_ORDER_TEMPLATE_RESET, STR_ORDER_TEMPLATE_RESET_TOOLTIP),
+			NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_OT_OK), SetFill(1, 0), SetResize(1, 0), SetDataTip(STR_ORDER_TEMPLATE_OK, STR_ORDER_TEMPLATE_OK_TOOLTIP),
+			NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_OT_CANCEL), SetFill(1, 0), SetResize(1, 0), SetDataTip(STR_BUTTON_CANCEL, STR_NULL),
+		EndContainer(),
+		NWidget(WWT_RESIZEBOX, COLOUR_GREY),
+	EndContainer(),
+};
+
+static WindowDesc _order_template_desc(
+	WDP_AUTO, "order_template", 440, 160,
+	WC_ORDER_TEMPLATE, WC_VEHICLE_ORDERS,
+	WDF_CONSTRUCTION,
+	_nested_order_template_widgets, lengthof(_nested_order_template_widgets)
+);
+
+static void ShowOrderTemplateWindow(const Vehicle *v, const Vehicle *templ)
+{
+	DeleteWindowById(WC_ORDER_TEMPLATE, v->index);
+	new OrderTemplateWindow(&_order_template_desc, v, templ);
+}
 
 void ShowOrdersWindow(const Vehicle *v)
 {

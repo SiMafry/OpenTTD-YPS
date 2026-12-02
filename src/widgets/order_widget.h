@@ -53,4 +53,15 @@ enum OrderWidgets {
 	WID_O_COND_STATION,              ///< Conditional order: pick the station for 'free platforms'
 };
 
+/** Widgets of the order template window. */
+enum OrderTemplateWidgets {
+	WID_OT_CAPTION,   ///< Caption of the window.
+	WID_OT_HELP,      ///< Help text.
+	WID_OT_LIST,      ///< List of template places.
+	WID_OT_SCROLLBAR, ///< Scrollbar of the list.
+	WID_OT_RESET,     ///< Keep the selected place unchanged.
+	WID_OT_OK,        ///< Copy the orders.
+	WID_OT_CANCEL,    ///< Close the window.
+};
+
 #endif /* WIDGETS_ORDER_WIDGET_H */

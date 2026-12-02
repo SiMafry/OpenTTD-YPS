@@ -3874,6 +3874,24 @@ STR_ORDERS_GO_TO_COUPLE                                         :Go to couple
 STR_ORDER_WAIT_FOR_COUPLE                                       :Wait for couple
 STR_ORDER_REVERSE_PUSH                                          :Turn around (push)
 STR_ORDER_REVERSE_RUN_AROUND                                    :Turn around (locomotive runs around)
+STR_ORDER_COPY_TEMPLATE                                         :Copy from template...
+STR_ORDER_TEMPLATE_CAPTION                                      :{WHITE}Copy orders: {STRING1}{WHITE} from template {STRING1}
+STR_ORDER_TEMPLATE_VEHICLE                                      :{VEHICLE}
+STR_ORDER_TEMPLATE_HELP                                         :{BLACK}Click a row, then click the new place on the map
+STR_ORDER_TEMPLATE_LIST_TOOLTIP                                 :{BLACK}Places used by the orders of the template train. Click a row, then click the new station, waypoint or depot on the map. The next row is selected automatically
+STR_ORDER_TEMPLATE_FROM                                         :{RAW_STRING}: {STRING2}
+STR_ORDER_TEMPLATE_TO                                           :{RIGHT_ARROW} {STRING2}
+STR_ORDER_TEMPLATE_KEEP                                         :{RIGHT_ARROW} (unchanged)
+STR_ORDER_TEMPLATE_PICK                                         :{RIGHT_ARROW} click the new place on the map...
+STR_ORDER_TEMPLATE_STATION                                      :{STATION}
+STR_ORDER_TEMPLATE_WAYPOINT                                     :{WAYPOINT}
+STR_ORDER_TEMPLATE_DEPOT                                        :{DEPOT}
+STR_ORDER_TEMPLATE_GONE                                         :(removed)
+STR_ORDER_TEMPLATE_RESET                                        :{BLACK}Unchanged
+STR_ORDER_TEMPLATE_RESET_TOOLTIP                                :{BLACK}Keep the selected place as it is in the template
+STR_ORDER_TEMPLATE_OK                                           :{BLACK}Copy orders
+STR_ORDER_TEMPLATE_OK_TOOLTIP                                   :{BLACK}Copy the orders of the template train to this train, with the chosen places
+STR_ERROR_ORDER_TEMPLATE_NO_ORDERS                              :{WHITE}... the template train has no orders
 STR_ORDER_COUPLE_SAME_DEST_BUTTON                               :{BLACK}Same destination
 STR_ORDER_COUPLE_SAME_DEST_TOOLTIP                              :{BLACK}Only couple a waiting train whose next station is the same as ours
 STR_ORDER_COUPLE_MAX_WAIT_BUTTON                                :{BLACK}Max. wait

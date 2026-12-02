@@ -683,6 +683,12 @@ enum WindowClass {
 	 */
 	WC_SAVE_PRESET,
 
+	/**
+	 * Copy orders from a template train; %Window numbers:
+	 *   - #VehicleID = #OrderTemplateWidgets
+	 */
+	WC_ORDER_TEMPLATE,
+
 	WC_INVALID = 0xFFFF, ///< Invalid window.
 };
 
