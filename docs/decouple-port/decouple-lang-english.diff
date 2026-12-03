@@ -1,0 +1,195 @@
+--- vanilla18/src/lang/english.txt	2026-12-03 15:07:03.542952998 +0100
++++ openttd-yps/src/lang/english.txt	2026-12-02 12:25:34.602596281 +0100
+@@ -852,12 +852,16 @@
+ STR_NEWS_VEHICLE_IS_GETTING_VERY_OLD_AND                        :{WHITE}{VEHICLE} is getting very old and urgently needs replacing
+ STR_NEWS_TRAIN_IS_STUCK                                         :{WHITE}{VEHICLE} can't find a path to continue
+ STR_NEWS_VEHICLE_IS_LOST                                        :{WHITE}{VEHICLE} is lost
++STR_NEWS_TRAIN_IS_PUSHED                                        :{WHITE}{VEHICLE} runs pushed (no locomotive in front) for {COMMA} day{P "" s}
+ STR_NEWS_VEHICLE_IS_UNPROFITABLE                                :{WHITE}{VEHICLE}'s profit last year was {CURRENCY_LONG}
+ STR_NEWS_AIRCRAFT_DEST_TOO_FAR                                  :{WHITE}{VEHICLE} can't get to the next destination because it is out of range
+ 
+ STR_NEWS_ORDER_REFIT_FAILED                                     :{WHITE}{VEHICLE} stopped because an ordered refit failed
+ STR_NEWS_VEHICLE_AUTORENEW_FAILED                               :{WHITE}Autorenew failed on {VEHICLE}{}{STRING}
+ 
++STR_NEWS_ORDER_DECOUPLE_FAILED                                  :{WHITE}Failed to decouple {VEHICLE}
++STR_NEWS_ORDER_COUPLE_FAILED                                    :{WHITE}Failed to couple {VEHICLE} and {VEHICLE}
++
+ STR_NEWS_NEW_VEHICLE_NOW_AVAILABLE                              :{BIG_FONT}{BLACK}New {STRING} now available!
+ STR_NEWS_NEW_VEHICLE_TYPE                                       :{BIG_FONT}{BLACK}{ENGINE}
+ STR_NEWS_NEW_VEHICLE_NOW_AVAILABLE_WITH_TYPE                    :{BLACK}New {STRING} now available!  -  {ENGINE}
+@@ -1260,6 +1264,10 @@
+ 
+ STR_CONFIG_SETTING_WARN_LOST_VEHICLE                            :Warn if vehicle is lost: {STRING2}
+ STR_CONFIG_SETTING_WARN_LOST_VEHICLE_HELPTEXT                   :Trigger messages about vehicles unable to find a path to their ordered destination
++STR_CONFIG_SETTING_WARN_PUSHED_TRAIN                            :Warn if a train runs pushed for too long: {STRING2}
++STR_CONFIG_SETTING_WARN_PUSHED_TRAIN_HELPTEXT                   :Trigger a message (advice news) when a train runs pushed - no locomotive at its front - for this many days in a row. Days when the train only stands still are not counted. The count starts again when a locomotive is at the front
++STR_CONFIG_SETTING_WARN_PUSHED_TRAIN_VALUE                      :{COMMA} day{P 0 "" s}
++STR_CONFIG_SETTING_WARN_PUSHED_TRAIN_DISABLED                   :Disabled
+ STR_CONFIG_SETTING_ORDER_REVIEW                                 :Review vehicles' orders: {STRING2}
+ STR_CONFIG_SETTING_ORDER_REVIEW_HELPTEXT                        :When enabled, the orders of the vehicles are periodically checked, and some obvious issues are reported with a news message when detected
+ STR_CONFIG_SETTING_ORDER_REVIEW_OFF                             :No
+@@ -3642,10 +3650,14 @@
+ 
+ STR_VEHICLE_STATUS_HEADING_FOR_STATION_VEL                      :{LTBLUE}Heading for {STATION}, {VELOCITY}
+ STR_VEHICLE_STATUS_NO_ORDERS_VEL                                :{LTBLUE}No orders, {VELOCITY}
++STR_VEHICLE_STATUS_HEADING_FOR_COUPLE_VEL                       :{LTBLUE}Heading for couple, {VELOCITY}
+ STR_VEHICLE_STATUS_HEADING_FOR_WAYPOINT_VEL                     :{LTBLUE}Heading for {WAYPOINT}, {VELOCITY}
+ STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_VEL                        :{ORANGE}Heading for {DEPOT}, {VELOCITY}
+ STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_SERVICE_VEL                :{LTBLUE}Service at {DEPOT}, {VELOCITY}
+ 
++STR_VEHICLE_STATUS_WAITING_FOR_COUPLE                           :{LTBLUE}Waiting for locomotive
++STR_VEHICLE_STATUS_WAITING_FOR_COUPLE_WRONG                     :{RED}Can't couple outside the station
++
+ # Vehicle stopped/started animations
+ STR_VEHICLE_COMMAND_STOPPED_SMALL                               :{TINY_FONT}{RED}Stopped
+ STR_VEHICLE_COMMAND_STOPPED                                     :{RED}Stopped
+@@ -3721,6 +3733,9 @@
+ 
+ STR_VEHICLE_DETAILS_TRAIN_ARTICULATED_RV_CAPACITY               :{BLACK}Capacity: {LTBLUE}
+ 
++STR_CARGO_CAPTION                                               :{WHITE}{VEHICLE} (Cargos)
++STR_TRAIN_CARGOS_CONFIRM                                        :{BLACK}Set Cargo
++
+ # Vehicle refit
+ STR_REFIT_CAPTION                                               :{WHITE}{VEHICLE} (Refit)
+ STR_REFIT_TITLE                                                 :{GOLD}Select cargo type to carry:
+@@ -3792,6 +3807,19 @@
+ STR_ORDER_DROP_HALT_DEPOT                                       :Stop
+ STR_ORDER_SERVICE_TOOLTIP                                       :{BLACK}Skip this order unless a service is needed
+ 
++STR_ORDER_TOGGLE_COUPLE_LOAD                                    :{BLACK}Couple empty
++STR_ORDERS_COUPLE_LOAD_ANY                                      :Couple any
++STR_ORDERS_COUPLE_LOAD_EMPTY                                    :Couple empty
++STR_ORDERS_COUPLE_LOAD_FULL                                     :Couple full
++
++STR_ORDERS_DECOUPLE_FIRST_KEEP_ORDERS_BUTTON                    :{BLACK}First: Keep orders
++STR_ORDERS_DECOUPLE_SECOND_KEEP_ORDERS_BUTTON                   :{BLACK}Second: Keep orders
++STR_ORDERS_DECOUPLE_KEEP_ORDERS                                 :Keep orders
++STR_ORDERS_DECOUPLE_KEEP_ORDERS_NO_LOAD                         :Keep and no loading
++STR_ORDERS_DECOUPLE_INHERIT_ORDERS                              :Inherit
++STR_ORDERS_DECOUPLE_WAIT_FOR_COUPLE                             :Wait for couple
++STR_ORDERS_DECOUPLE_OWN_ORDERS                                  :Own orders
++
+ STR_ORDER_CONDITIONAL_VARIABLE_TOOLTIP                          :{BLACK}Vehicle data to base jumping on
+ 
+ # Conditional order variables, must follow order of OrderConditionVariable enum
+@@ -3802,6 +3830,8 @@
+ STR_ORDER_CONDITIONAL_REQUIRES_SERVICE                          :Requires service
+ STR_ORDER_CONDITIONAL_UNCONDITIONALLY                           :Always
+ STR_ORDER_CONDITIONAL_REMAINING_LIFETIME                        :Remaining lifetime (years)
++STR_ORDER_CONDITIONAL_TRAIN_UNITS                               :Number of vehicles
++STR_ORDER_CONDITIONAL_FREE_PLATFORMS                            :Free platforms in station
+ 
+ STR_ORDER_CONDITIONAL_COMPARATOR_TOOLTIP                        :{BLACK}How to compare the vehicle data to the given value
+ STR_ORDER_CONDITIONAL_COMPARATOR_EQUALS                         :is equal to
+@@ -3819,6 +3849,16 @@
+ STR_ORDERS_SKIP_BUTTON                                          :{BLACK}Skip
+ STR_ORDERS_SKIP_TOOLTIP                                         :{BLACK}Skip the current order, and start the next. Ctrl+Click skips to the selected order
+ 
++STR_ORDERS_COUPLE_VALUE_BUTTON                                  :{BLACK}Units couple
++STR_ORDERS_DECOUPLE_VALUE_BUTTON                                :{BLACK}Units decouple
++
++STR_ORDERS_DECOUPLE_BUTTON                                      :{BLACK}Decouple
++STR_ORDERS_DECOUPLE_DROP                                        :Decouple
++STR_ORDERS_DECOUPLE_VALUE                                       :Units decouple
++STR_ORDERS_DECOUPLE_TOOLTIP                                     :{BLACK}Decouple train at the station
++
++STR_ORDER_DECOUPLE_VALUE_CAPT                                   :{WHITE}Enter how many units will stay in train after decoupling
++
+ STR_ORDERS_DELETE_BUTTON                                        :{BLACK}Delete
+ STR_ORDERS_DELETE_TOOLTIP                                       :{BLACK}Delete the highlighted order
+ STR_ORDERS_DELETE_ALL_TOOLTIP                                   :{BLACK}Delete all orders
+@@ -3830,8 +3870,61 @@
+ STR_ORDER_GO_TO_NEAREST_HANGAR                                  :Go to nearest hangar
+ STR_ORDER_CONDITIONAL                                           :Conditional order jump
+ STR_ORDER_SHARE                                                 :Share orders
++STR_ORDERS_GO_TO_COUPLE                                         :Go to couple
++STR_ORDER_WAIT_FOR_COUPLE                                       :Wait for couple
++STR_ORDER_REVERSE_PUSH                                          :Turn around (push)
++STR_ORDER_REVERSE_RUN_AROUND                                    :Turn around (locomotive runs around)
++STR_ORDER_COPY_TEMPLATE                                         :Copy from template...
++STR_ORDER_TEMPLATE_CAPTION                                      :{WHITE}Copy orders: {STRING1}{WHITE} from template {STRING1}
++STR_ORDER_TEMPLATE_VEHICLE                                      :{VEHICLE}
++STR_ORDER_TEMPLATE_HELP                                         :{BLACK}Click a row, then click the new place on the map
++STR_ORDER_TEMPLATE_LIST_TOOLTIP                                 :{BLACK}Places used by the orders of the template train. Click a row, then click the new station, waypoint or depot on the map. The next row is selected automatically
++STR_ORDER_TEMPLATE_FROM                                         :{RAW_STRING}: {STRING2}
++STR_ORDER_TEMPLATE_TO                                           :{RIGHT_ARROW} {STRING2}
++STR_ORDER_TEMPLATE_KEEP                                         :{RIGHT_ARROW} (unchanged)
++STR_ORDER_TEMPLATE_PICK                                         :{RIGHT_ARROW} click the new place on the map...
++STR_ORDER_TEMPLATE_STATION                                      :{STATION}
++STR_ORDER_TEMPLATE_WAYPOINT                                     :{WAYPOINT}
++STR_ORDER_TEMPLATE_DEPOT                                        :{DEPOT}
++STR_ORDER_TEMPLATE_GONE                                         :(removed)
++STR_ORDER_TEMPLATE_RESET                                        :{BLACK}Unchanged
++STR_ORDER_TEMPLATE_RESET_TOOLTIP                                :{BLACK}Keep the selected place as it is in the template
++STR_ORDER_TEMPLATE_OK                                           :{BLACK}Copy orders
++STR_ORDER_TEMPLATE_OK_TOOLTIP                                   :{BLACK}Copy the orders of the template train to this train, with the chosen places
++STR_ERROR_ORDER_TEMPLATE_NO_ORDERS                              :{WHITE}... the template train has no orders
++STR_ORDER_COUPLE_SAME_DEST_BUTTON                               :{BLACK}Same destination
++STR_ORDER_COUPLE_SAME_DEST_TOOLTIP                              :{BLACK}Only couple a waiting train whose next station is the same as ours
++STR_ORDER_COUPLE_MAX_WAIT_BUTTON                                :{BLACK}Max. wait
++STR_ORDER_COUPLE_MAX_WAIT_TOOLTIP                               :{BLACK}Give up coupling after this many days and go on with the next order (0: wait as long as needed)
++STR_ORDER_COUPLE_MAX_WAIT_CAPT                                  :{WHITE}Wait at most this many days for a train to couple (0: no limit, max. 31)
++STR_ORDER_COUPLE_SAME_DEST                                      : (same destination)
++STR_ORDER_DECOUPLE_SORT_BUTTON                                  :{BLACK}Sort
++STR_ORDER_DECOUPLE_SORT_TOOLTIP                                 :{BLACK}Shunting yard: wagon groups that do not go where the locomotive goes are left in the depot next to the station, waiting groups for the locomotive's destination are added
++STR_ORDER_DECOUPLE_SORT_DETAILS                                 :[Sort wagon groups in shunting yard]
++STR_ORDER_DECOUPLE_SORT_WAIT_DETAILS                            :[Sort wagon groups in shunting yard, wait for load]
++STR_ORDER_DECOUPLE_SORT_CARGO_DETAILS                           :[Sort wagon groups in shunting yard, only cargo: {STRING}]
++STR_ORDER_DECOUPLE_SORT_WAIT_CARGO_DETAILS                      :[Sort wagon groups in shunting yard, wait for load, only cargo: {STRING}]
++STR_ORDER_DECOUPLE_CARGO_BUTTON                                 :{BLACK}Cargo
++STR_ORDER_DECOUPLE_CARGO_TOOLTIP                                :{BLACK}Sorting: take along only wagon groups that carry this cargo type (and go where the locomotive goes). Click again for any cargo
++STR_ORDER_SORT_OFF                                              :Don't sort
++STR_ORDER_SORT_ON                                               :Sort
++STR_ORDER_SORT_WAIT                                             :Sort, wait for load
++STR_ORDER_SORT_MAX_LENGTH_BUTTON                                :{BLACK}Max. length
++STR_ORDER_SORT_MAX_LENGTH_CAPT                                  :{WHITE}Maximum number of units in the train, locomotive included (0: as many as the platform takes)
++STR_ORDER_SORT_MAX_LENGTH                                       :(max. {COMMA} units)
++STR_NEWS_SORT_NO_DEPOT                                          :{WHITE}{VEHICLE} can't sort: no train depot next to the station
++STR_NEWS_SORT_DEPOT_WRONG_RAILTYPE                              :{WHITE}{VEHICLE} can't sort: the depot next to the station has a track type the locomotive can't use (e.g. not electrified)
++STR_NEWS_SORT_NOT_IN_PLATFORM                                   :{WHITE}{VEHICLE} can't sort: the train does not fit the platform
+ STR_ORDERS_GO_TO_TOOLTIP                                        :{BLACK}Insert a new order before the highlighted order, or add to end of list. Ctrl makes station orders 'full load any cargo', waypoint orders 'non-stop' and depot orders 'service'. 'Share orders' or Ctrl lets this vehicle share orders with the selected vehicle. Clicking a vehicle copies the orders from that vehicle. A depot order disables automatic servicing of the vehicle
+ 
++STR_ORDER_GO_TO_COUPLE                                          :Go to couple {STRING} train
++STR_ORDER_GO_TO_COUPLE_CARGO                                    :Go to couple {STRING} train that can carry {STRING}
++STR_ORDER_COUPLE_ANY                                            :any
++STR_ORDER_COUPLE_EMPTY                                          :empty
++STR_ORDER_COUPLE_FULL                                           :full
++
++STR_ORDER_CARGO_TYPE_BUTTON                                     :{BLACK}Cargo type
++
+ STR_ORDERS_VEH_WITH_SHARED_ORDERS_LIST_TOOLTIP                  :{BLACK}Show all vehicles that share this schedule
+ 
+ # String parts to build the order string
+@@ -3873,6 +3966,20 @@
+ STR_ORDER_NO_UNLOAD_FULL_LOAD_ANY                               :(No unloading and wait for any full load)
+ STR_ORDER_NO_UNLOAD_NO_LOAD                                     :(No unloading and no loading)
+ 
++STR_ORDER_DECOUPLE                                              :(Decouple)
++STR_ORDER_DECOUPLE_DETAILS                                      :[Decouple and keep {COMMA} units] First part {STRING} Second part {STRING}
++STR_ORDER_DECOUPLE_DETAILS_AUTO                                 :[Decouple and keep {COMMA}(auto) units] First part {STRING} Second part {STRING}
++
++STR_ORDER_COUPLE_UNITS                                          :(with {COMMA} units)
++STR_ORDER_COUPLE_MAX_WAIT                                       :(max. {COMMA} day{P "" s})
++STR_ORDER_COUPLE_UNITS_MAX_WAIT                                 :(with {COMMA} units, max. {COMMA} day{P "" s})
++
++STR_ORDER_DECOUPLE_KEEP_ORDERS                                  :(Keep orders)
++STR_ORDER_DECOUPLE_KEEP_ORDERS_NO_LOAD                          :(Keep orders without loading/unloading)
++STR_ORDER_DECOUPLE_INHERIT_ORDERS                               :(Inherit orders)
++STR_ORDER_DECOUPLE_WAIT_FOR_COUPLE                              :(Wait for couple)
++STR_ORDER_DECOUPLE_OWN_ORDERS                                   :(Own orders)
++
+ STR_ORDER_AUTO_REFIT                                            :(Refit to {STRING})
+ STR_ORDER_FULL_LOAD_REFIT                                       :(Full load with refit to {STRING})
+ STR_ORDER_FULL_LOAD_ANY_REFIT                                   :(Full load any cargo with refit to {STRING})
+@@ -3895,6 +4002,10 @@
+ STR_ORDER_OUT_OF_RANGE                                          :{RED} (Next destination is out of range)
+ 
+ STR_ORDER_CONDITIONAL_UNCONDITIONAL                             :Jump to order {COMMA}
++STR_ORDER_CONDITIONAL_FREE_PLATFORMS_NUM                        :Jump to order {COMMA} when free platforms in {STATION} {STRING} {COMMA}
++STR_ORDER_CONDITIONAL_FREE_PLATFORMS_NO_STATION                 :Jump to order {COMMA} when free platforms in (no station chosen) {STRING} {COMMA}
++STR_ORDER_CONDITIONAL_STATION_BUTTON                            :{BLACK}Station
++STR_ORDER_CONDITIONAL_STATION_TOOLTIP                           :{BLACK}Pick the station whose free platforms are counted: click this, then click on the station
+ STR_ORDER_CONDITIONAL_NUM                                       :Jump to order {COMMA} when {STRING} {STRING} {COMMA}
+ STR_ORDER_CONDITIONAL_TRUE_FALSE                                :Jump to order {COMMA} when {STRING} {STRING}
+ 

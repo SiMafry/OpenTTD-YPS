@@ -1,0 +1,95 @@
+--- vanilla18/src/lang/czech.txt	2026-12-03 15:07:03.542461098 +0100
++++ openttd-yps/src/lang/czech.txt	2026-12-02 12:27:17.354675844 +0100
+@@ -935,6 +935,7 @@
+ STR_NEWS_VEHICLE_IS_GETTING_VERY_OLD_AND                        :{WHITE}{VEHICLE} silně zastarává a nutně potřebuje nahradit
+ STR_NEWS_TRAIN_IS_STUCK                                         :{WHITE}{VEHICLE} nemůže najít cestu
+ STR_NEWS_VEHICLE_IS_LOST                                        :{WHITE}{VEHICLE} se ztratil{G 0 "" a o i y y a}
++STR_NEWS_TRAIN_IS_PUSHED                                        :{WHITE}{VEHICLE} jede sunutý (vpředu není lokomotiva) už {COMMA} {P den dny dní}
+ STR_NEWS_VEHICLE_IS_UNPROFITABLE                                :{WHITE}{VEHICLE} - loňský zisk {CURRENCY_LONG}
+ STR_NEWS_AIRCRAFT_DEST_TOO_FAR                                  :{WHITE}{VEHICLE} se nemůže dostat do dalšího cíle, protože je mimo dosah
+ 
+@@ -1343,6 +1344,10 @@
+ 
+ STR_CONFIG_SETTING_WARN_LOST_VEHICLE                            :Varovat pokud se ztratí vozidlo: {STRING}
+ STR_CONFIG_SETTING_WARN_LOST_VEHICLE_HELPTEXT                   :Zapne zobrazování zpráv o vozidlech, která nemohou najít cestu do cíle.
++STR_CONFIG_SETTING_WARN_PUSHED_TRAIN                            :Varovat, pokud vlak jede dlouho sunutý: {STRING}
++STR_CONFIG_SETTING_WARN_PUSHED_TRAIN_HELPTEXT                   :Zobrazí zprávu (rady k vozidlům), když vlak jede sunutý - vpředu není lokomotiva - tolik dní v kuse. Dny, kdy vlak jen stojí, se nepočítají. Když je vpředu zase lokomotiva, počítá se znovu od nuly.
++STR_CONFIG_SETTING_WARN_PUSHED_TRAIN_VALUE                      :{COMMA} {P den dny dní}
++STR_CONFIG_SETTING_WARN_PUSHED_TRAIN_DISABLED                   :Vypnuto
+ STR_CONFIG_SETTING_ORDER_REVIEW                                 :Kontrolovat příkazy vozidel: {STRING}
+ STR_CONFIG_SETTING_ORDER_REVIEW_HELPTEXT                        :Pokud je zapnuto, příkazy vozidel jsou pravidelně kontrolovány a určité problémy jsou hlášeny pomocí informačních zpráv.
+ STR_CONFIG_SETTING_ORDER_REVIEW_OFF                             :Ne
+@@ -3888,6 +3893,8 @@
+ STR_ORDER_CONDITIONAL_REQUIRES_SERVICE                          :Vyžaduje údržbu
+ STR_ORDER_CONDITIONAL_UNCONDITIONALLY                           :Vždy
+ STR_ORDER_CONDITIONAL_REMAINING_LIFETIME                        :Zbývající životnost (v letech)
++STR_ORDER_CONDITIONAL_TRAIN_UNITS                               :Počet vozidel
++STR_ORDER_CONDITIONAL_FREE_PLATFORMS                            :Volné koleje ve stanici
+ 
+ STR_ORDER_CONDITIONAL_COMPARATOR_TOOLTIP                        :{BLACK}Jak porovnat vlastnost vozidla se zadanou hodnotou
+ STR_ORDER_CONDITIONAL_COMPARATOR_EQUALS                         :se rovná
+@@ -3916,6 +3923,53 @@
+ STR_ORDER_GO_TO_NEAREST_HANGAR                                  :Jet do nejbližšího hangáru
+ STR_ORDER_CONDITIONAL                                           :Podmíněné přeskočení příkazu
+ STR_ORDER_SHARE                                                 :Sdílet příkazy
++STR_ORDER_REVERSE_PUSH                                          :Otočit (sunout)
++STR_ORDER_REVERSE_RUN_AROUND                                    :Otočit (přepřáhnout lokomotivu)
++STR_ORDER_COPY_TEMPLATE                                         :Kopírovat ze šablony...
++STR_ORDER_TEMPLATE_CAPTION                                      :{WHITE}Kopírovat příkazy: {STRING}{WHITE} ze šablony {STRING}
++STR_ORDER_TEMPLATE_VEHICLE                                      :{VEHICLE}
++STR_ORDER_TEMPLATE_HELP                                         :{BLACK}Klikni na řádek a pak na nové místo v mapě
++STR_ORDER_TEMPLATE_LIST_TOOLTIP                                 :{BLACK}Místa z příkazů šablonového vlaku. Klikni na řádek a pak v mapě na novou stanici, směrování nebo depo. Další řádek se vybere sám
++STR_ORDER_TEMPLATE_FROM                                         :{STRING}: {STRING}
++STR_ORDER_TEMPLATE_TO                                           :{RIGHT_ARROW} {STRING}
++STR_ORDER_TEMPLATE_KEEP                                         :{RIGHT_ARROW} (beze změny)
++STR_ORDER_TEMPLATE_PICK                                         :{RIGHT_ARROW} klikni na nové místo v mapě...
++STR_ORDER_TEMPLATE_STATION                                      :{STATION}
++STR_ORDER_TEMPLATE_WAYPOINT                                     :{WAYPOINT}
++STR_ORDER_TEMPLATE_DEPOT                                        :{DEPOT}
++STR_ORDER_TEMPLATE_GONE                                         :(odstraněno)
++STR_ORDER_TEMPLATE_RESET                                        :{BLACK}Beze změny
++STR_ORDER_TEMPLATE_RESET_TOOLTIP                                :{BLACK}Vybrané místo ponechat stejné jako v šabloně
++STR_ORDER_TEMPLATE_OK                                           :{BLACK}Kopírovat příkazy
++STR_ORDER_TEMPLATE_OK_TOOLTIP                                   :{BLACK}Zkopírovat příkazy šablonového vlaku do tohoto vlaku s vybranými místy
++STR_ERROR_ORDER_TEMPLATE_NO_ORDERS                              :{WHITE}... šablonový vlak nemá žádné příkazy
++STR_ORDERS_DECOUPLE_OWN_ORDERS                                  :Vlastní příkazy
++STR_ORDER_DECOUPLE_OWN_ORDERS                                   :(Vlastní příkazy)
++STR_ORDER_COUPLE_SAME_DEST_BUTTON                               :{BLACK}Stejný cíl
++STR_ORDER_COUPLE_SAME_DEST_TOOLTIP                              :{BLACK}Připojit jen čekající vlak, jehož další stanice je stejná jako naše
++STR_ORDER_COUPLE_MAX_WAIT_BUTTON                                :{BLACK}Max. čekání
++STR_ORDER_COUPLE_MAX_WAIT_TOOLTIP                               :{BLACK}Když se do tolika dní nepřipojí žádný vlak, pokračovat dalším příkazem (0: čekat bez omezení)
++STR_ORDER_COUPLE_MAX_WAIT_CAPT                                  :{WHITE}Nejdéle čekat na připojení dní (0: bez omezení, max. 31)
++STR_ORDER_COUPLE_MAX_WAIT                                       :(max. {COMMA} {P den dny dní})
++STR_ORDER_COUPLE_UNITS_MAX_WAIT                                 :(s {COMMA} jednotkami, max. {COMMA} {P den dny dní})
++STR_ORDER_COUPLE_SAME_DEST                                      : (stejný cíl)
++STR_ORDER_DECOUPLE_SORT_BUTTON                                  :{BLACK}Rozřadit
++STR_ORDER_DECOUPLE_SORT_TOOLTIP                                 :{BLACK}Seřaďovací stanice: skupiny vozů, které nejedou tam co lokomotiva, se odstaví do depa vedle stanice a čekající skupiny pro cíl lokomotivy se připojí
++STR_ORDER_DECOUPLE_SORT_DETAILS                                 :[Rozřadit skupiny vozů]
++STR_ORDER_DECOUPLE_SORT_WAIT_DETAILS                            :[Rozřadit skupiny vozů, čekat na zátěž]
++STR_ORDER_DECOUPLE_SORT_CARGO_DETAILS                           :[Rozřadit skupiny vozů, jen náklad: {STRING}]
++STR_ORDER_DECOUPLE_SORT_WAIT_CARGO_DETAILS                      :[Rozřadit skupiny vozů, čekat na zátěž, jen náklad: {STRING}]
++STR_ORDER_DECOUPLE_CARGO_BUTTON                                 :{BLACK}Náklad
++STR_ORDER_DECOUPLE_CARGO_TOOLTIP                                :{BLACK}Rozřaďování: brát jen skupiny vozů, které vezou tento druh nákladu (a jedou tam co lokomotiva). Dalším kliknutím bez omezení
++STR_ORDER_SORT_OFF                                              :Nerozřazovat
++STR_ORDER_SORT_ON                                               :Rozřadit
++STR_ORDER_SORT_WAIT                                             :Rozřadit, čekat na zátěž
++STR_ORDER_SORT_MAX_LENGTH_BUTTON                                :{BLACK}Max. délka
++STR_ORDER_SORT_MAX_LENGTH_CAPT                                  :{WHITE}Maximální počet jednotek ve vlaku včetně lokomotivy (0: kolik se vejde na kolej)
++STR_ORDER_SORT_MAX_LENGTH                                       :(max. {COMMA} jednotek)
++STR_NEWS_SORT_NO_DEPOT                                          :{WHITE}{VEHICLE} nemůže rozřadit: u stanice není depo
++STR_NEWS_SORT_DEPOT_WRONG_RAILTYPE                              :{WHITE}{VEHICLE} nemůže rozřadit: depo u stanice má kolej, po které lokomotiva nemůže jet (např. není elektrizované)
++STR_NEWS_SORT_NOT_IN_PLATFORM                                   :{WHITE}{VEHICLE} nemůže rozřadit: vlak není celý v peronu
+ STR_ORDERS_GO_TO_TOOLTIP                                        :{BLACK}Vložit nový příkaz před označený příkaz, nebo přidat na konec seznamu. Ctrl přidá příkaz pro stanici jako 'plně naložit cokoliv', pro směrování na trati jako 'bez zastavení' a pro depo jako 'údržba'. 'Sdílet příkazy' nebo Ctrl nechá vozidlo sdílet příkazy s vybraným vozidlem. Kliknutí na vozidlo zkopíruje jeho příkazy
+ 
+ STR_ORDERS_VEH_WITH_SHARED_ORDERS_LIST_TOOLTIP                  :{BLACK}Zobrazit všechny prostředky se stejným jízdním řádem
+@@ -3981,6 +4035,10 @@
+ STR_ORDER_OUT_OF_RANGE                                          :{RED} (Další cíl je mimo dosah)
+ 
+ STR_ORDER_CONDITIONAL_UNCONDITIONAL                             :Skočit na příkaz {COMMA}
++STR_ORDER_CONDITIONAL_FREE_PLATFORMS_NUM                        :Skočit na příkaz {COMMA}, pokud volné koleje v {STATION} {STRING} {COMMA}
++STR_ORDER_CONDITIONAL_FREE_PLATFORMS_NO_STATION                 :Skočit na příkaz {COMMA}, pokud volné koleje v (nevybraná stanice) {STRING} {COMMA}
++STR_ORDER_CONDITIONAL_STATION_BUTTON                            :{BLACK}Stanice
++STR_ORDER_CONDITIONAL_STATION_TOOLTIP                           :{BLACK}Vyber stanici, jejíž volné koleje se počítají: klikni sem a pak na stanici v mapě
+ STR_ORDER_CONDITIONAL_NUM                                       :Skočit na příkaz {COMMA}, když {STRING.small} {STRING} {COMMA}
+ STR_ORDER_CONDITIONAL_TRUE_FALSE                                :Skočit na příkaz {COMMA}, když {STRING.small} {STRING}
+ 
