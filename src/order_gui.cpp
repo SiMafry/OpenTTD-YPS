@@ -146,6 +146,16 @@ static const StringID _order_goto_dropdown[] = {
 	STR_ORDER_SHARE,
 };
 
+/** Decouple: the "go to" dropdown of trains, with the decouple patch orders. */
+static const StringID _order_goto_dropdown_train[] = {
+	STR_ORDER_GO_TO,
+	STR_ORDER_GO_TO_NEAREST_DEPOT,
+	STR_ORDER_CONDITIONAL,
+	STR_ORDER_SHARE,
+	STR_ORDER_REVERSE_PUSH,
+	STR_ORDER_REVERSE_RUN_AROUND,
+};
+
 static const StringID _order_goto_dropdown_aircraft[] = {
 	STR_ORDER_GO_TO,
 	STR_ORDER_GO_TO_NEAREST_HANGAR,
@@ -343,6 +353,11 @@ void DrawOrderString(const Vehicle *v, const Order *order, VehicleOrderID order_
 				auto [str, value] = GetTimetableParameters(order->GetWaitTime());
 				line += GetString(order->IsWaitTimetabled() ? STR_TIMETABLE_AND_TRAVEL_FOR : STR_TIMETABLE_AND_TRAVEL_FOR_ESTIMATED, str, value);
 			}
+			break;
+
+		case OT_REVERSE:
+			/* Decouple: turn around. */
+			line = GetString(STR_ORDER_REVERSE_PUSH + order->GetReverseType());
 			break;
 
 		default: NOT_REACHED();
@@ -632,6 +647,17 @@ private:
 				_settings_client.gui.new_nonstop && this->vehicle->IsGroundVehicle() ? OrderNonStopFlag::NoIntermediate : OrderNonStopFlags{});
 		order.SetDepotActionType(OrderDepotActionFlag::NearestDepot);
 
+		Command<CMD_INSERT_ORDER>::Post(STR_ERROR_CAN_T_INSERT_NEW_ORDER, this->vehicle->tile, this->vehicle->index, this->OrderGetSel(), order);
+	}
+
+	/**
+	 * Decouple: insert a "turn around" order.
+	 * @param reverse_type How to turn the train around.
+	 */
+	void OrderClick_Reverse(OrderReverseType reverse_type)
+	{
+		Order order{};
+		order.MakeReverse(reverse_type);
 		Command<CMD_INSERT_ORDER>::Post(STR_ERROR_CAN_T_INSERT_NEW_ORDER, this->vehicle->tile, this->vehicle->index, this->OrderGetSel(), order);
 	}
 
@@ -1248,7 +1274,11 @@ public:
 						case OPOS_SHARE:       sel =  3; break;
 						default: NOT_REACHED();
 					}
-					ShowDropDownMenu(this, this->vehicle->type == VEH_AIRCRAFT ? _order_goto_dropdown_aircraft : _order_goto_dropdown, sel, WID_O_GOTO, 0, 0);
+					if (this->vehicle->type == VEH_TRAIN) {
+						ShowDropDownMenu(this, _order_goto_dropdown_train, sel, WID_O_GOTO, 0, 0);
+					} else {
+						ShowDropDownMenu(this, this->vehicle->type == VEH_AIRCRAFT ? _order_goto_dropdown_aircraft : _order_goto_dropdown, sel, WID_O_GOTO, 0, 0);
+					}
 				}
 				break;
 
@@ -1365,6 +1395,8 @@ public:
 					case 1: this->OrderClick_NearestDepot(); break;
 					case 2: this->OrderClick_Goto(OPOS_CONDITIONAL); break;
 					case 3: this->OrderClick_Goto(OPOS_SHARE); break;
+					case 4: this->OrderClick_Reverse(ORT_PUSH); break;
+					case 5: this->OrderClick_Reverse(ORT_RUN_AROUND); break;
 					default: NOT_REACHED();
 				}
 				break;

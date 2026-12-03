@@ -23,6 +23,8 @@ struct VehicleScopeResolver : public ScopeResolver {
 	const struct Vehicle *v; ///< The vehicle being resolved.
 	EngineID self_type;      ///< Type of the vehicle.
 	bool rotor_in_gui;       ///< Helicopter rotor is drawn in GUI.
+	bool is_parent = false;  ///< Decouple: this is the parent scope (some of its variables are kept per vehicle, see #StoreImmutableVariables).
+	const struct Vehicle *self_v = nullptr; ///< Decouple: the vehicle of the self scope.
 
 	/**
 	 * Scope resolver of a single vehicle.
@@ -30,9 +32,11 @@ struct VehicleScopeResolver : public ScopeResolver {
 	 * @param engine_type Engine type
 	 * @param v %Vehicle being resolved.
 	 * @param rotor_in_gui Helicopter rotor is drawn in GUI.
+	 * @param is_parent This is the parent scope.
+	 * @param self_v The vehicle of the self scope.
 	 */
-	VehicleScopeResolver(ResolverObject &ro, EngineID engine_type, const Vehicle *v, bool rotor_in_gui)
-		: ScopeResolver(ro), v(v), self_type(engine_type), rotor_in_gui(rotor_in_gui)
+	VehicleScopeResolver(ResolverObject &ro, EngineID engine_type, const Vehicle *v, bool rotor_in_gui, bool is_parent = false, const Vehicle *self_v = nullptr)
+		: ScopeResolver(ro), v(v), self_type(engine_type), rotor_in_gui(rotor_in_gui), is_parent(is_parent), self_v(self_v)
 	{
 	}
 
@@ -111,6 +115,8 @@ void TriggerVehicleRandomisation(Vehicle *veh, VehicleRandomTrigger trigger);
 
 void AlterVehicleListOrder(EngineID engine, uint16_t target);
 void CommitVehicleListOrderChanges();
+
+void StoreImmutableVariables(Vehicle *v);
 
 EngineID GetNewEngineID(const GRFFile *file, VehicleType type, uint16_t internal_id);
 

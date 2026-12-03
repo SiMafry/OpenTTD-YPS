@@ -37,11 +37,25 @@
 #include "misc_cmd.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
+#include "station_base.h"
+#include "economy_base.h"
+#include "texteff.hpp"
+#include "group.h"
+#include "order_func.h"
+#include "timetable.h"
+#include "depot_base.h"
+#include "waypoint_base.h"
 
 #include "table/strings.h"
 #include "table/train_sprites.h"
 
 #include "safeguards.h"
+
+Train *ReverseTrainDirection(Train *v, bool run_around = false);
+
+extern void ChangeVehicleViewports(VehicleID from_index, VehicleID to_index);
+extern void ChangeVehicleNews(VehicleID from_index, VehicleID to_index);
+extern void ChangeVehicleViewWindow(VehicleID from_index, VehicleID to_index);
 
 static Track ChooseTrainTrack(Train *v, TileIndex tile, DiagDirection enterdir, TrackBits tracks, bool force_res, bool *got_reservation, bool mark_stuck);
 static bool TrainCheckIfLineEnds(Train *v, bool reverse = true);
@@ -99,19 +113,48 @@ void CheckTrainsLengths()
 }
 
 /**
+ * Decouple: the engine a vehicle "belongs to" (for wagon overrides and powered
+ * wagons). It is the nearest engine in front of the vehicle in the direction
+ * the vehicle faces, else the nearest one behind it. Kept in
+ * Train::first_engine_type, so reversing a train does not change it.
+ * @param head First vehicle of the chain.
+ * @param u The vehicle.
+ * @return The engine, or EngineID::Invalid() if none (or \a u is the leading engine itself).
+ */
+static EngineID ConsistFirstEngine(Train *head, Train *u)
+{
+	EngineID first_engine = EngineID::Invalid();
+	EngineID last_engine = EngineID::Invalid();
+	for (Train *t = head; t != nullptr && t != u; t = t->Next()) {
+		if (t->IsEngine()) first_engine = t->engine_type;
+	}
+	for (Train *t = head->Last(); t != nullptr && t != u; t = t->Previous()) {
+		if (t->IsEngine() || t->IsRearDualheaded() ||
+				(t->GetLastEnginePart() == t && t->GetFirstEnginePart()->IsEngine())) last_engine = t->engine_type;
+	}
+	if (u->flags.Test(VehicleRailFlag::Flipped)) {
+		if (u == u->Last() && u->IsEngine()) return EngineID::Invalid();
+		if (last_engine != EngineID::Invalid()) return last_engine;
+		return first_engine;
+	}
+	if (u == head && u->IsEngine()) return EngineID::Invalid();
+	if (first_engine != EngineID::Invalid()) return first_engine;
+	return last_engine;
+}
+
+/**
  * Recalculates the cached stuff of a train. Should be called each time a vehicle is added
  * to/removed from the chain, and when the game is loaded.
  * Note: this needs to be called too for 'wagon chains' (in the depot, without an engine)
  * @param allowed_changes Stuff that is allowed to change.
+ * @return With ConsistChangeFlag::CheckOnly: whether the changes are allowed; otherwise true.
  */
-void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
+bool Train::ConsistChanged(ConsistChangeFlags allowed_changes)
 {
 	uint16_t max_speed = UINT16_MAX;
 
-	assert(this->IsFrontEngine() || this->IsFreeWagon());
+	assert(this->IsFrontEngine() || this->IsFreeWagon() || this->IsFrontWagon());
 
-	const RailVehicleInfo *rvi_v = RailVehInfo(this->engine_type);
-	EngineID first_engine = this->IsFrontEngine() ? this->engine_type : EngineID::Invalid();
 	this->gcache.cached_total_length = 0;
 	this->compatible_railtypes = {};
 
@@ -124,11 +167,10 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
 		/* Check the this->first cache. */
 		assert(u->First() == this);
 
-		/* update the 'first engine' */
-		u->gcache.first_engine = this == u ? EngineID::Invalid() : first_engine;
+		/* update the 'first engine'; decouple: it is kept while the train runs, so reversing does not change it */
+		if (allowed_changes.Test(ConsistChangeFlag::Immutable)) u->first_engine_type = ConsistFirstEngine(this, u);
+		u->gcache.first_engine = u->first_engine_type;
 		u->railtypes = rvi_u->railtypes;
-
-		if (u->IsEngine()) first_engine = u->engine_type;
 
 		/* Set user defined data to its default value */
 		u->tcache.user_def_data = rvi_u->user_def_data;
@@ -143,9 +185,14 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
 		u->InvalidateNewGRFCache();
 	}
 
+	if (allowed_changes.Test(ConsistChangeFlag::Immutable)) {
+		for (Train *u = this; u != nullptr; u = u->Next()) StoreImmutableVariables(u);
+	}
+
 	for (Train *u = this; u != nullptr; u = u->Next()) {
 		const Engine *e_u = u->GetEngine();
 		const RailVehicleInfo *rvi_u = &e_u->VehInfo<RailVehicleInfo>();
+		const RailVehicleInfo *rvi_v = u->gcache.first_engine == EngineID::Invalid() ? rvi_u : RailVehInfo(u->gcache.first_engine);
 
 		if (!e_u->info.misc_flags.Test(EngineMiscFlag::RailTilts)) train_can_tilt = false;
 		min_curve_speed_mod = std::min(min_curve_speed_mod, u->GetCurveSpeedModifier());
@@ -167,13 +214,14 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
 			u->flags.Reset(VehicleRailFlag::PoweredWagon);
 		}
 
-		if (!u->IsArticulatedPart()) {
-			/* Do not count powered wagons for the compatible railtypes, as wagons always
-			   have railtype normal */
-			if (rvi_u->power > 0) {
-				this->compatible_railtypes.Set(GetAllPoweredRailTypes(u->railtypes));
-			}
+		/* Do not count powered wagons for the compatible railtypes, as wagons always
+		   have railtype normal. Decouple: a reversed articulated engine has its
+		   powered part last, so check every part. */
+		if (rvi_u->power > 0) {
+			this->compatible_railtypes.Set(GetAllPoweredRailTypes(u->railtypes));
+		}
 
+		if (!u->IsArticulatedPart()) {
 			/* Some electric engines can be allowed to run on normal rail. It happens to all
 			 * existing electric engines when elrails are disabled and then re-enabled */
 			if (u->flags.Test(VehicleRailFlag::AllowedOnNormalRail)) {
@@ -182,18 +230,24 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
 			}
 
 			/* max speed is the minimum of the speed limits of all vehicles in the consist */
-			if ((rvi_u->railveh_type != RAILVEH_WAGON || _settings_game.vehicle.wagon_speed_limits) && !UsesWagonOverride(u)) {
-				uint16_t speed = GetVehicleProperty(u, PROP_TRAIN_SPEED, rvi_u->max_speed);
+			const Train *t = u->GetMainArticulatedPart();
+			const RailVehicleInfo *rvi_t = RailVehInfo(t->engine_type);
+			if ((rvi_t->railveh_type != RAILVEH_WAGON || _settings_game.vehicle.wagon_speed_limits) && !UsesWagonOverride(t)) {
+				uint16_t speed = GetVehicleProperty(t, PROP_TRAIN_SPEED, rvi_t->max_speed);
 				if (speed != 0) max_speed = std::min(speed, max_speed);
 			}
 		}
 
 		uint16_t new_cap = e_u->DetermineCapacity(u);
 		if (allowed_changes.Test(ConsistChangeFlag::Capacity)) {
-			/* Update vehicle capacity. */
-			if (u->cargo_cap > new_cap) u->cargo.Truncate(new_cap);
-			u->refit_cap = std::min(new_cap, u->refit_cap);
-			u->cargo_cap = new_cap;
+			if (!allowed_changes.Test(ConsistChangeFlag::CheckOnly)) {
+				/* Update vehicle capacity. */
+				if (u->cargo_cap > new_cap) u->cargo.Truncate(new_cap);
+				u->refit_cap = std::min(new_cap, u->refit_cap);
+				u->cargo_cap = new_cap;
+			}
+		} else if (allowed_changes.Test(ConsistChangeFlag::CheckOnly)) {
+			if (new_cap != u->cargo_cap) return false;
 		} else {
 			/* Verify capacity hasn't changed. */
 			if (new_cap != u->cargo_cap) ShowNewGrfVehicleError(u->engine_type, STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_CAPACITY, GRFBug::VehCapacity, true);
@@ -218,7 +272,9 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
 
 		if (allowed_changes.Test(ConsistChangeFlag::Length)) {
 			/* Update vehicle length. */
-			u->gcache.cached_veh_length = veh_len;
+			if (!allowed_changes.Test(ConsistChangeFlag::CheckOnly)) u->gcache.cached_veh_length = veh_len;
+		} else if (allowed_changes.Test(ConsistChangeFlag::CheckOnly)) {
+			if (veh_len != u->gcache.cached_veh_length) return false;
 		} else {
 			/* Verify length hasn't changed. */
 			if (veh_len != u->gcache.cached_veh_length) VehicleLengthChanged(u);
@@ -238,7 +294,7 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
 	/* recalculate cached weights and power too (we do this *after* the rest, so it is known which wagons are powered and need extra weight added) */
 	this->CargoChanged();
 
-	if (this->IsFrontEngine()) {
+	if (this->IsPrimaryVehicle()) {
 		this->UpdateAcceleration();
 		SetWindowDirty(WC_VEHICLE_DETAILS, this->index);
 		InvalidateWindowData(WC_VEHICLE_REFIT, this->index, VIWD_CONSIST_CHANGED);
@@ -248,6 +304,7 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
 		/* If the consist is changed while in a depot, the vehicle view window must be invalidated to update the availability of refitting. */
 		InvalidateWindowData(WC_VEHICLE_VIEW, this->index, VIWD_CONSIST_CHANGED);
 	}
+	return true;
 }
 
 /**
@@ -423,18 +480,21 @@ int Train::GetCurrentMaxSpeed() const
 	}
 
 	max_speed = std::min<int>(max_speed, this->current_order.GetMaxSpeed());
+	/* Decouple: a train of wagons without power (pushed by nothing) only rolls slowly. */
+	if (this->IsFrontWagon() && !this->flags.Test(VehicleRailFlag::PoweredWagon)) max_speed = std::min(max_speed, 50);
 	return std::min<int>(max_speed, this->gcache.cached_max_track_speed);
 }
 
 /** Update acceleration of the train from the cached power and weight. */
 void Train::UpdateAcceleration()
 {
-	assert(this->IsFrontEngine() || this->IsFreeWagon());
+	assert(this->IsFrontEngine() || this->IsFreeWagon() || this->IsFrontWagon());
 
 	uint power = this->gcache.cached_power;
 	uint weight = this->gcache.cached_weight;
 	assert(weight != 0);
-	this->acceleration = Clamp(power / weight * 4, 1, 255);
+	/* Decouple: no power, no acceleration (a group of wagons). */
+	this->acceleration = Clamp(power / weight * 4, power > 0 ? 1 : 0, 255);
 }
 
 int Train::GetCursorImageOffset() const
@@ -495,7 +555,8 @@ void Train::GetImage(Direction direction, EngineImageType image_type, VehicleSpr
 {
 	uint8_t spritenum = this->spritenum;
 
-	if (this->flags.Test(VehicleRailFlag::Flipped)) direction = ReverseDir(direction);
+	/* Decouple: the two heads of a reversed multiheaded engine swap their sprites instead. */
+	if (this->flags.Test(VehicleRailFlag::Flipped) && !this->IsMultiheaded()) direction = ReverseDir(direction);
 
 	if (IsCustomVehicleSpriteNum(spritenum)) {
 		if (spritenum == CUSTOM_VEHICLE_SPRITENUM_REVERSED) direction = ReverseDir(direction);
@@ -967,7 +1028,8 @@ static void NormaliseSubtypes(Train *chain)
 
 	/* Set the appropriate bits for the first in the chain. */
 	if (chain->IsWagon()) {
-		chain->SetFreeWagon();
+		/* Decouple: a train of wagons (front wagon) stays a train. */
+		if (!chain->IsFrontWagon()) chain->SetFreeWagon();
 	} else {
 		assert(chain->IsEngine());
 		chain->SetFrontEngine();
@@ -977,6 +1039,7 @@ static void NormaliseSubtypes(Train *chain)
 	for (Train *t = chain->Next(); t != nullptr; t = t->Next()) {
 		t->ClearFreeWagon();
 		t->ClearFrontEngine();
+		t->ClearFrontWagon();
 	}
 }
 
@@ -994,10 +1057,11 @@ static CommandCost CheckNewTrain(Train *original_dst, Train *dst, Train *origina
 	/* Just add 'new' engines and subtract the original ones.
 	 * If that's less than or equal to 0 we can be sure we did
 	 * not add any engines (read: trains) along the way. */
-	if ((src          != nullptr && src->IsEngine()          ? 1 : 0) +
-			(dst          != nullptr && dst->IsEngine()          ? 1 : 0) -
-			(original_src != nullptr && original_src->IsEngine() ? 1 : 0) -
-			(original_dst != nullptr && original_dst->IsEngine() ? 1 : 0) <= 0) {
+	/* Decouple: count heads that are trains (have a unit number), as a train may have a wagon in front. */
+	if ((src          != nullptr && (src->IsEngine()          || src->unitnumber != 0)          ? 1 : 0) +
+			(dst          != nullptr && (dst->IsEngine()          || dst->unitnumber != 0)          ? 1 : 0) -
+			(original_src != nullptr && (original_src->IsEngine() || original_src->unitnumber != 0) ? 1 : 0) -
+			(original_dst != nullptr && (original_dst->IsEngine() || original_dst->unitnumber != 0) ? 1 : 0) <= 0) {
 		return CommandCost();
 	}
 
@@ -1054,8 +1118,10 @@ static CommandCost CheckTrainAttachment(Train *t)
 		 * part due to the fact that the prev -> t link is broken. */
 		t->SetNext(nullptr);
 
-		/* Don't check callback for articulated or rear dual headed parts */
-		if (!t->IsArticulatedPart() && !t->IsRearDualheaded()) {
+		/* Don't check callback for articulated or rear dual headed parts.
+		 * Decouple: of a reversed articulated vehicle the main part is the last one. */
+		bool main_part = t->flags.Test(VehicleRailFlag::Flipped) ? !t->HasArticulatedPart() : !t->IsArticulatedPart();
+		if (main_part && !t->IsRearDualheaded()) {
 			/* Back up and clear the first_engine data to avoid using wagon override group */
 			EngineID first_engine = t->gcache.first_engine;
 			t->gcache.first_engine = EngineID::Invalid();
@@ -1198,7 +1264,7 @@ static void NormaliseTrainHead(Train *head)
 	UpdateTrainGroupID(head);
 
 	/* Not a front engine, i.e. a free wagon chain. No need to do more. */
-	if (!head->IsFrontEngine()) return;
+	if (!head->IsPrimaryVehicle()) return;
 
 	/* Update the refit button and window */
 	InvalidateWindowData(WC_VEHICLE_REFIT, head->index, VIWD_CONSIST_CHANGED);
@@ -1296,8 +1362,8 @@ CommandCost CmdMoveRailVehicle(DoCommandFlags flags, VehicleID src_veh, VehicleI
 	/* We want this information from before the rearrangement, but execute this after the validation.
 	 * original_src_head can't be nullptr; src is by definition != nullptr, so src_head can't be nullptr as
 	 * src->GetFirst() always yields non-nullptr, so eventually original_src_head != nullptr as well. */
-	bool original_src_head_front_engine = original_src_head->IsFrontEngine();
-	bool original_dst_head_front_engine = original_dst_head != nullptr && original_dst_head->IsFrontEngine();
+	bool original_src_head_front_engine = original_src_head->IsPrimaryVehicle();
+	bool original_dst_head_front_engine = original_dst_head != nullptr && original_dst_head->IsPrimaryVehicle();
 
 	/* (Re)arrange the trains in the wanted arrangement. */
 	ArrangeTrains(&dst_head, dst, &src_head, src, move_chain);
@@ -1345,7 +1411,7 @@ CommandCost CmdMoveRailVehicle(DoCommandFlags flags, VehicleID src_veh, VehicleI
 		 *  6) non front engine gets moved within a train / to another train, nothing happens
 		 *  7) wagon gets moved, nothing happens
 		 */
-		if (src == original_src_head && src->IsEngine() && !src->IsFrontEngine()) {
+		if (src == original_src_head && original_src_head_front_engine && !src->IsPrimaryVehicle()) {
 			/* Cases #2 and #3: the front engine gets trashed. */
 			CloseWindowById(WC_VEHICLE_VIEW, src->index);
 			CloseWindowById(WC_VEHICLE_ORDERS, src->index);
@@ -1355,7 +1421,7 @@ CommandCost CmdMoveRailVehicle(DoCommandFlags flags, VehicleID src_veh, VehicleI
 			DeleteNewGRFInspectWindow(GSF_TRAINS, src->index);
 			SetWindowDirty(WC_COMPANY, _current_company);
 
-			if (src_head != nullptr && src_head->IsFrontEngine()) {
+			if (src_head != nullptr && src_head->IsPrimaryVehicle()) {
 				/* Cases #?b: Transfer order, unit number and other stuff
 				 * to the new front engine. */
 				src_head->orders = src->orders;
@@ -1381,8 +1447,8 @@ CommandCost CmdMoveRailVehicle(DoCommandFlags flags, VehicleID src_veh, VehicleI
 
 		/* Add new heads to statistics.
 		 * This should be done after NormaliseTrainHead due to engine total limit checks in GetFreeUnitNumber. */
-		if (src_head != nullptr && src_head->IsFrontEngine()) GroupStatistics::CountVehicle(src_head, 1);
-		if (dst_head != nullptr && dst_head->IsFrontEngine()) GroupStatistics::CountVehicle(dst_head, 1);
+		if (src_head != nullptr && src_head->IsPrimaryVehicle()) GroupStatistics::CountVehicle(src_head, 1);
+		if (dst_head != nullptr && dst_head->IsPrimaryVehicle()) GroupStatistics::CountVehicle(dst_head, 1);
 
 		if (!flags.Test(DoCommandFlag::NoCargoCapacityCheck)) {
 			CheckCargoCapacity(src_head);
@@ -1609,10 +1675,10 @@ static void SwapTrainFlags(uint16_t *swap_flag1, uint16_t *swap_flag2)
  * Updates some variables after swapping the vehicle.
  * @param v swapped vehicle
  */
-static void UpdateStatusAfterSwap(Train *v)
+static void UpdateStatusAfterSwap(Train *v, bool reverse_dir = true)
 {
-	/* Reverse the direction. */
-	if (v->track != TRACK_BIT_DEPOT) v->direction = ReverseDir(v->direction);
+	/* Reverse the direction. (Decouple: a flipped chain already did that.) */
+	if (reverse_dir && v->track != TRACK_BIT_DEPOT) v->direction = ReverseDir(v->direction);
 
 	/* Call the proper EnterTile function unless we are in a wormhole. */
 	if (v->track != TRACK_BIT_WORMHOLE) {
@@ -1683,6 +1749,206 @@ void ReverseTrainSwapVeh(Train *v, int l, int r)
 	}
 }
 
+
+/*
+ * Decouple: reversing by flipping the whole chain.
+ *
+ * The vehicles keep their places on the track; the chain is linked the other
+ * way round and every vehicle turns to face the other direction. So the
+ * locomotive stays where it is and pushes the train, unlike the original
+ * reversal ("run around"), where the vehicles swap places.
+ * The front vehicle changes, so everything that belongs to the train as a
+ * whole moves from the old front to the new one.
+ */
+
+/** Decouple: swap the heads of multiheaded engines of a flipped chain. */
+static void ReverseTrainMultiheaded(Train *v)
+{
+	for (Train *t = v; t != nullptr; t = t->Next()) {
+		if (!t->IsMultiheaded()) continue;
+		if (t->IsEngine()) {
+			t->ClearEngine();
+			std::swap(t->spritenum, t->other_multiheaded_part->spritenum);
+		} else {
+			t->SetEngine();
+		}
+	}
+}
+
+/** Decouple: the last part of an articulated vehicle becomes its head part (chain is about to be flipped). */
+static void ReverseTrainArticulated(Train *v)
+{
+	for (Train *t = v; t != nullptr; t = t->GetNextVehicle()) {
+		if (!t->HasArticulatedPart()) continue;
+		Train *a = t->GetLastEnginePart();
+		a->ClearArticulatedPart();
+		t->SetArticulatedPart();
+		if (t->IsEngine()) {
+			t->ClearEngine();
+			a->SetEngine();
+		}
+		if (t->IsWagon()) {
+			t->ClearWagon();
+			a->SetWagon();
+		}
+		std::swap(t->value, a->value);
+		std::swap(t->max_age, a->max_age);
+		t = a;
+	}
+}
+
+/** Decouple: link the chain the other way round. @return the new first vehicle. */
+static Train *ReverseTrainChain(Train *v)
+{
+	assert(v == v->First());
+
+	Train *new_first = v->Last();
+	Train *tmp = v;
+	Train *tmp2 = nullptr;
+	for (Train *a = v->Next(); a != nullptr; a = a->Next()) {
+		tmp->SetNext(tmp2);
+		tmp2 = tmp;
+		tmp = a;
+	}
+	tmp->SetNext(tmp2);
+
+	return new_first;
+}
+
+/** Decouple: every vehicle of a flipped chain turns around. */
+static void ReverseTrainOrientation(Train *v)
+{
+	for (Train *t = v; t != nullptr; t = t->Next()) {
+		if (t->track != TRACK_BIT_DEPOT) t->direction = ReverseDir(t->direction);
+		t->flags.Flip(VehicleRailFlag::Flipped);
+	}
+}
+
+/**
+ * Decouple: move the station loading state from the old front vehicle to the new one.
+ * @param old_front Vehicle that was the front before the reversal.
+ * @param new_front Vehicle that is the front now.
+ */
+static void TransferLoadingState(Train *old_front, Train *new_front)
+{
+	if (old_front == new_front) return;
+
+	/* The filling percentage text is drawn at the front's position. */
+	HideFillingPercent(&new_front->fill_percent_te_id);
+	if (old_front->fill_percent_te_id != INVALID_TE_ID) {
+		HideFillingPercent(&old_front->fill_percent_te_id);
+		StringID percent_up_down = STR_NULL;
+		int percent = CalcPercentVehicleFilled(new_front, &percent_up_down);
+		new_front->fill_percent_te_id = ShowFillingPercent(new_front->x_pos, new_front->y_pos, new_front->z_pos + 20, percent, percent_up_down);
+	}
+
+	new_front->load_unload_ticks = old_front->load_unload_ticks;
+	new_front->last_loading_station = old_front->last_loading_station;
+	new_front->last_loading_tick = old_front->last_loading_tick;
+	new_front->last_station_visited = old_front->last_station_visited;
+
+	/* Loading progress flags belong to the front only. */
+	for (VehicleFlag f : {VehicleFlag::LoadingFinished, VehicleFlag::CargoUnloading, VehicleFlag::StopLoading, VehicleFlag::PathfinderLost}) {
+		new_front->vehicle_flags.Set(f, old_front->vehicle_flags.Test(f));
+		old_front->vehicle_flags.Reset(f);
+	}
+
+	if (old_front->cargo_payment != nullptr) {
+		assert(new_front->cargo_payment == nullptr);
+		new_front->cargo_payment = old_front->cargo_payment;
+		new_front->cargo_payment->front = new_front;
+		old_front->cargo_payment = nullptr;
+	}
+
+	/* Replace the old front in every station loading list it is in. */
+	for (Station *st : Station::Iterate()) {
+		for (Vehicle *&lv : st->loading_vehicles) {
+			if (lv == old_front) lv = new_front;
+		}
+	}
+}
+
+/**
+ * Decouple: flip the whole chain; the locomotive stays where it is.
+ * @param v Front of the train.
+ * @return The new front of the train.
+ */
+static Train *ReverseTrainVeh(Train *v)
+{
+	/* Engine counts depend on which part of an articulated/multiheaded
+	 * vehicle is its head, and that changes here. */
+	for (Train *u = v; u != nullptr; u = u->Next()) {
+		if (u->IsEngineCountable()) GroupStatistics::CountEngine(u, -1);
+	}
+	bool counted = v->IsEngineCountable();
+	if (counted) GroupStatistics::CountVehicle(v, -1);
+
+	ReverseTrainArticulated(v);
+	ReverseTrainMultiheaded(v);
+
+	Train *new_front = ReverseTrainChain(v);
+	ReverseTrainOrientation(new_front);
+
+	if (v == new_front) {
+		for (Train *u = new_front; u != nullptr; u = u->Next()) {
+			if (u->IsEngineCountable()) GroupStatistics::CountEngine(u, 1);
+		}
+		if (counted) GroupStatistics::CountVehicle(new_front, 1);
+		return v;
+	}
+
+	if (new_front->IsEngine()) {
+		new_front->SetFrontEngine();
+	} else {
+		new_front->SetFrontWagon();
+	}
+	v->ClearFrontEngine();
+	v->ClearFrontWagon();
+
+	/* Orders: the new front shares the order list, then the old front leaves it. */
+	DeleteVehicleOrders(new_front);
+	new_front->orders = v->orders;
+	if (new_front->orders != nullptr) new_front->AddToShared(v);
+
+	/* Running state of the train. */
+	new_front->vehstatus.Set(VehState::Stopped, v->vehstatus.Test(VehState::Stopped));
+	v->vehstatus.Reset(VehState::Stopped);
+	new_front->cur_speed = v->cur_speed;
+	new_front->subspeed = v->subspeed;
+	new_front->progress = v->progress;
+	new_front->force_proceed = v->force_proceed;
+	new_front->wait_counter = v->wait_counter;
+	for (VehicleRailFlag f : {VehicleRailFlag::Reversing, VehicleRailFlag::Reversed, VehicleRailFlag::Stuck, VehicleRailFlag::LeavingStation}) {
+		new_front->flags.Set(f, v->flags.Test(f));
+		v->flags.Reset(f);
+	}
+	new_front->depot_unbunching_last_departure = v->depot_unbunching_last_departure;
+	new_front->depot_unbunching_next_departure = v->depot_unbunching_next_departure;
+	new_front->round_trip_time = v->round_trip_time;
+	new_front->running_ticks = v->running_ticks;
+	new_front->date_of_last_service = v->date_of_last_service;
+	new_front->date_of_last_service_newgrf = v->date_of_last_service_newgrf;
+	new_front->breakdowns_since_last_service = v->breakdowns_since_last_service;
+
+	/* Name, unit number, current order, timetable, profit, ... */
+	new_front->CopyVehicleConfigAndStatistics(v);
+	TransferLoadingState(v, new_front);
+	if (v->current_order.IsType(OT_LOADING)) v->current_order.Free();
+
+	ChangeVehicleViewports(v->index, new_front->index);
+	ChangeVehicleViewWindow(v->index, new_front->index);
+	ChangeVehicleNews(v->index, new_front->index);
+	DeleteVehicleOrders(v);
+
+	for (Train *u = new_front; u != nullptr; u = u->Next()) {
+		if (u->IsEngineCountable()) GroupStatistics::CountEngine(u, 1);
+	}
+	if (counted && new_front->IsEngineCountable()) GroupStatistics::CountVehicle(new_front, 1);
+
+	InvalidateWindowClassesData(WC_TRAINS_LIST, 0);
+	return new_front;
+}
+
 /**
  * Check if the vehicle is a train
  * @param v vehicle on tile
@@ -1717,7 +1983,7 @@ static bool TrainApproachingCrossingEnum(const Vehicle *v, TileIndex tile)
 	if (v->type != VEH_TRAIN || v->vehstatus.Test(VehState::Crashed)) return false;
 
 	const Train *t = Train::From(v);
-	if (!t->IsFrontEngine()) return false;
+	if (!t->IsPrimaryVehicle()) return false;
 
 	return TrainApproachingCrossingTile(t) == tile;
 }
@@ -1979,15 +2245,36 @@ static bool IsWholeTrainInsideDepot(const Train *v)
 }
 
 /**
+ * Decouple: should this train turn around the original way (the vehicles
+ * swap places, the locomotive "runs around"), instead of being flipped
+ * as a whole (the locomotive stays and pushes)?
+ * Trains of AI companies always run around: flipping changes the front
+ * vehicle and with it the vehicle ID the AI knows the train by.
+ * @param v The train.
+ * @return true to run around.
+ */
+static bool UseRunAroundReversal(const Train *v)
+{
+	return Company::IsValidAiID(v->owner);
+}
+
+/**
  * Turn a train around.
  * @param v %Train to turn around.
+ * @param run_around Decouple: if true, reverse the way original OpenTTD does
+ *                   (the vehicles swap places, the locomotive "runs around" to
+ *                   the other end); if false, flip the whole chain (the
+ *                   locomotive stays where it is and pushes the train).
+ * @return The front of the train after reversing (it changes when the chain is flipped).
  */
-void ReverseTrainDirection(Train *v)
+Train *ReverseTrainDirection(Train *v, bool run_around)
 {
 	if (IsRailDepotTile(v->tile)) {
-		if (IsWholeTrainInsideDepot(v)) return;
+		if (IsWholeTrainInsideDepot(v)) return v;
 		InvalidateWindowData(WC_VEHICLE_DEPOT, v->tile);
 	}
+
+	if (UseRunAroundReversal(v)) run_around = true;
 
 	/* Clear path reservation in front if train is not stuck. */
 	if (!v->flags.Test(VehicleRailFlag::Stuck)) FreeTrainTrackReservation(v);
@@ -1995,18 +2282,30 @@ void ReverseTrainDirection(Train *v)
 	/* Check if we were approaching a rail/road-crossing */
 	TileIndex crossing = TrainApproachingCrossingTile(v);
 
-	/* count number of vehicles */
-	int r = CountVehiclesInChain(v) - 1;  // number of vehicles - 1
+	if (run_around) {
+		/* count number of vehicles */
+		int r = CountVehiclesInChain(v) - 1;  // number of vehicles - 1
 
-	AdvanceWagonsBeforeSwap(v);
+		AdvanceWagonsBeforeSwap(v);
 
-	/* swap start<>end, start+1<>end-1, ... */
-	int l = 0;
-	do {
-		ReverseTrainSwapVeh(v, l++, r--);
-	} while (l <= r);
+		/* swap start<>end, start+1<>end-1, ... */
+		int l = 0;
+		do {
+			ReverseTrainSwapVeh(v, l++, r--);
+		} while (l <= r);
 
-	AdvanceWagonsAfterSwap(v);
+		AdvanceWagonsAfterSwap(v);
+
+		/* The filling percentage is drawn above the front, which just moved. */
+		if (v->fill_percent_te_id != INVALID_TE_ID) {
+			HideFillingPercent(&v->fill_percent_te_id);
+			StringID percent_up_down = STR_NULL;
+			int percent = CalcPercentVehicleFilled(v, &percent_up_down);
+			v->fill_percent_te_id = ShowFillingPercent(v->x_pos, v->y_pos, v->z_pos + 20, percent, percent_up_down);
+		}
+	} else {
+		v = ReverseTrainVeh(v);
+	}
 
 	if (IsRailDepotTile(v->tile)) {
 		InvalidateWindowData(WC_VEHICLE_DEPOT, v->tile);
@@ -2017,6 +2316,14 @@ void ReverseTrainDirection(Train *v)
 
 	/* recalculate cached data */
 	v->ConsistChanged(CCF_TRACK);
+
+	/* The run-around swap already did this for every vehicle. */
+	if (!run_around) {
+		for (Train *u = v; u != nullptr; u = u->Next()) {
+			SwapTrainFlags(&u->gv_flags, &u->gv_flags);
+			UpdateStatusAfterSwap(u, false);
+		}
+	}
 
 	/* update all images */
 	for (Train *u = v; u != nullptr; u = u->Next()) u->UpdateViewport(false, false);
@@ -2033,7 +2340,7 @@ void ReverseTrainDirection(Train *v)
 		/* Can't be stuck here as inside a depot is always a safe tile. */
 		if (v->flags.Test(VehicleRailFlag::Stuck)) SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP);
 		v->flags.Reset(VehicleRailFlag::Stuck);
-		return;
+		return v;
 	}
 
 	/* VehicleExitDir does not always produce the desired dir for depots and
@@ -2064,6 +2371,7 @@ void ReverseTrainDirection(Train *v)
 		v->flags.Reset(VehicleRailFlag::Stuck);
 		v->wait_counter = 0;
 	}
+	return v;
 }
 
 /**
@@ -2084,9 +2392,11 @@ CommandCost CmdReverseTrainDirection(DoCommandFlags flags, VehicleID veh_id, boo
 	if (reverse_single_veh) {
 		/* turn a single unit around */
 
-		if (v->IsMultiheaded() || EngInfo(v->engine_type)->callback_mask.Test(VehicleCallbackMask::ArticEngine)) {
+		/* Decouple: articulated vehicles can be turned as a whole too. */
+		if (v->IsMultiheaded()) {
 			return CommandCost(STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS);
 		}
+		if (v->IsArticulatedPart()) v = v->GetFirstEnginePart();
 
 		Train *front = v->First();
 		/* make sure the vehicle is stopped in the depot */
@@ -2095,7 +2405,19 @@ CommandCost CmdReverseTrainDirection(DoCommandFlags flags, VehicleID veh_id, boo
 		}
 
 		if (flags.Test(DoCommandFlag::Execute)) {
-			v->flags.Flip(VehicleRailFlag::Flipped);
+			/* Decouple: a turned vehicle really faces the other way; of an
+			 * articulated one the last part carries the engine properties. */
+			if (v->HasArticulatedPart()) {
+				Train *a = v->GetLastEnginePart();
+				if (v->IsEngineCountable()) GroupStatistics::CountEngine(v, -1);
+				std::swap(a->engine_type, v->engine_type);
+				if (v->IsEngineCountable()) GroupStatistics::CountEngine(v, 1);
+			}
+			Train *t = v;
+			do {
+				t->flags.Flip(VehicleRailFlag::Flipped);
+				t = t->Next();
+			} while (t != nullptr && t->IsArticulatedPart());
 
 			front->ConsistChanged(CCF_ARRANGE);
 			SetWindowDirty(WC_VEHICLE_DEPOT, front->tile);
@@ -2114,8 +2436,12 @@ CommandCost CmdReverseTrainDirection(DoCommandFlags flags, VehicleID veh_id, boo
 				const Vehicle *last = v;
 				while (last->Next() != nullptr) last = last->Next();
 
-				/* not a station || different station --> leave the station */
-				if (!IsTileType(last->tile, MP_STATION) || GetStationIndex(last->tile) != GetStationIndex(v->tile)) {
+				/* Decouple: neither end of the train in the station it is loading at --> leave the station.
+				 * Reversing in place keeps loading, as the new front takes over the loading state. */
+				StationID loading_at = v->last_station_visited;
+				bool front_in = IsTileType(v->tile, MP_STATION) && GetStationIndex(v->tile) == loading_at;
+				bool last_in = IsTileType(last->tile, MP_STATION) && GetStationIndex(last->tile) == loading_at;
+				if (!front_in && !last_in) {
 					v->LeaveStation();
 				}
 			}
@@ -2418,7 +2744,7 @@ static void ClearPathReservation(const Train *v, TileIndex tile, Trackdir track_
  */
 void FreeTrainTrackReservation(const Train *v)
 {
-	assert(v->IsFrontEngine());
+	assert(v->IsPrimaryVehicle());
 
 	TileIndex tile = v->tile;
 	Trackdir  td = v->GetVehicleTrackdir();
@@ -2898,7 +3224,7 @@ static Track ChooseTrainTrack(Train *v, TileIndex tile, DiagDirection enterdir, 
  */
 bool TryPathReserve(Train *v, bool mark_as_stuck, bool first_tile_okay)
 {
-	assert(v->IsFrontEngine());
+	assert(v->IsPrimaryVehicle());
 
 	/* We have to handle depots specially as the track follower won't look
 	 * at the depot tile itself but starts from the next tile. If we are still
@@ -3064,7 +3390,7 @@ static void TrainEnterStation(Train *v, StationID station)
 static inline bool CheckCompatibleRail(const Train *v, TileIndex tile)
 {
 	return IsTileOwner(tile, v->owner) &&
-			(!v->IsFrontEngine() || v->compatible_railtypes.Test(GetRailType(tile)));
+			(!v->IsPrimaryVehicle() || v->compatible_railtypes.Test(GetRailType(tile)));
 }
 
 /** Data structure for storing engine speed changes of an acceleration type. */
@@ -3142,7 +3468,7 @@ void Train::ReserveTrackUnderConsist() const
 uint Train::Crash(bool flooded)
 {
 	uint victims = 0;
-	if (this->IsFrontEngine()) {
+	if (this->IsPrimaryVehicle()) {
 		victims += 2; // driver
 
 		/* Remove the reserved path in front of the train if it is not stuck.
@@ -3310,7 +3636,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 					/* Not inside depot */
 
 					/* Reverse when we are at the end of the track already, do not move to the new position */
-					if (v->IsFrontEngine() && !TrainCheckIfLineEnds(v, reverse)) return false;
+					if (v->IsPrimaryVehicle() && !TrainCheckIfLineEnds(v, reverse)) return false;
 
 					auto vets = VehicleEnterTile(v, gp.new_tile, gp.x, gp.y);
 					if (vets.Test(VehicleEnterTileState::CannotEnter)) {
@@ -3401,7 +3727,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 										const Train *t = Train::From(u);
 
 										/* not front engine of a train, inside wormhole or depot, crashed */
-										if (!t->IsFrontEngine() || !(t->track & TRACK_BIT_MASK)) return false;
+										if (!t->IsPrimaryVehicle() || !(t->track & TRACK_BIT_MASK)) return false;
 
 										if (t->cur_speed > 5 || VehicleExitDir(t->direction, t->track) != exitdir) return false;
 
@@ -3477,7 +3803,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 				if (!vets.Test(VehicleEnterTileState::EnteredWormhole)) {
 					Track track = FindFirstTrack(chosen_track);
 					Trackdir tdir = TrackDirectionToTrackdir(track, chosen_dir);
-					if (v->IsFrontEngine() && HasPbsSignalOnTrackdir(gp.new_tile, tdir)) {
+					if (v->IsPrimaryVehicle() && HasPbsSignalOnTrackdir(gp.new_tile, tdir)) {
 						SetSignalStateByTrackdir(gp.new_tile, tdir, SIGNAL_STATE_RED);
 						MarkTileDirtyByTile(gp.new_tile);
 					}
@@ -3509,7 +3835,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 					v->direction = chosen_dir;
 				}
 
-				if (v->IsFrontEngine()) {
+				if (v->IsPrimaryVehicle()) {
 					v->wait_counter = 0;
 
 					/* If we are approaching a crossing that is reserved, play the sound now. */
@@ -3528,7 +3854,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 		} else {
 			if (IsTileType(gp.new_tile, MP_TUNNELBRIDGE) && VehicleEnterTile(v, gp.new_tile, gp.x, gp.y).Test(VehicleEnterTileState::EnteredWormhole)) {
 				/* Perform look-ahead on tunnel exit. */
-				if (v->IsFrontEngine()) {
+				if (v->IsPrimaryVehicle()) {
 					TryReserveRailTrack(gp.new_tile, DiagDirToDiagTrack(GetTunnelBridgeDirection(gp.new_tile)));
 					CheckNextTrainTile(v);
 				}
@@ -3562,7 +3888,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 		}
 
 		if (update_signals_crossing) {
-			if (v->IsFrontEngine()) {
+			if (v->IsPrimaryVehicle()) {
 				if (TrainMovedChangeSignals(gp.new_tile, enterdir)) {
 					/* We are entering a block with PBS signals right now, but
 					 * not through a PBS signal. This means we don't have a
@@ -3589,7 +3915,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 		}
 
 		/* Do not check on every tick to save some computing time. */
-		if (v->IsFrontEngine() && v->tick_counter % _settings_game.pf.path_backoff_interval == 0) CheckNextTrainTile(v);
+		if (v->IsPrimaryVehicle() && v->tick_counter % _settings_game.pf.path_backoff_interval == 0) CheckNextTrainTile(v);
 	}
 
 	if (direction_changed) first->tcache.cached_max_curve_speed = first->GetCurveSpeedLimit();
@@ -3605,7 +3931,8 @@ reverse_train_direction:
 		v->wait_counter = 0;
 		v->cur_speed = 0;
 		v->subspeed = 0;
-		ReverseTrainDirection(v);
+		/* Decouple: turn around in the train's own handler (the front may change). */
+		v->flags.Set(VehicleRailFlag::Reversing);
 	}
 
 	return false;
@@ -3818,7 +4145,8 @@ static bool TrainApproachingLineEnd(Train *v, bool signal, bool reverse)
 	if (!signal && x + (v->gcache.cached_veh_length + 1) / 2 * (IsDiagonalDirection(v->direction) ? 1 : 2) >= TILE_SIZE) {
 		/* we are too near the tile end, reverse now */
 		v->cur_speed = 0;
-		if (reverse) ReverseTrainDirection(v);
+		/* Decouple: turn around in the train's own handler (the front may change). */
+		if (reverse) v->flags.Set(VehicleRailFlag::Reversing);
 		return false;
 	}
 
@@ -3868,7 +4196,7 @@ static bool TrainCanLeaveTile(const Train *v)
  */
 static TileIndex TrainApproachingCrossingTile(const Train *v)
 {
-	assert(v->IsFrontEngine());
+	assert(v->IsPrimaryVehicle());
 	assert(!v->vehstatus.Test(VehState::Crashed));
 
 	if (!TrainCanLeaveTile(v)) return INVALID_TILE;
@@ -3944,6 +4272,93 @@ static bool TrainCheckIfLineEnds(Train *v, bool reverse)
 }
 
 
+/**
+ * Decouple: execute an #OT_REVERSE order: turn the train around where it
+ * stands and continue with the next order.
+ * @param v Front of the train; its current order is the reverse order.
+ * @return The front of the train after turning around.
+ */
+static Train *ExecuteReverseOrder(Train *v)
+{
+	assert(v->current_order.IsType(OT_REVERSE));
+	bool run_around = v->current_order.GetReverseType() == ORT_RUN_AROUND;
+
+	/* The order is executed right after the previous one finished,
+	 * usually when leaving a station, so the train hardly moves. */
+	v->cur_speed = 0;
+	v->subspeed = 0;
+	v->flags.Reset(VehicleRailFlag::Reversing);
+	v->flags.Reset(VehicleRailFlag::LeavingStation);
+	v->current_order.Free();
+
+	/* Move on to the next order *before* turning around: turning around
+	 * reserves a path, and without a destination that path would lead to the
+	 * nearest safe tile, often a depot, which the train then drove through. */
+	UpdateVehicleTimetable(v, true);
+	v->IncrementRealOrderIndex();
+	ProcessOrders(v);
+
+	Train *front = ReverseTrainDirection(v, run_around);
+
+	SetWindowDirty(WC_VEHICLE_VIEW, front->index);
+	SetWindowWidgetDirty(WC_VEHICLE_VIEW, front->index, WID_VV_START_STOP);
+	return front;
+}
+
+/**
+ * Decouple: is the order before the current one a stop at the given station?
+ * Turn-around and decouple orders in between are skipped.
+ * @param v The train.
+ * @param station The station.
+ * @return true if the previous real order stops at \a station, and is not the current order itself.
+ */
+static bool PreviousOrderStopsAt(const Train *v, StationID station)
+{
+	int num = v->GetNumOrders();
+	if (num < 2) return false;
+
+	int index = v->cur_real_order_index;
+	for (int i = 0; i < num; i++) {
+		index = (index + num - 1) % num;
+		if (index == v->cur_real_order_index) return false;
+
+		const Order *o = v->GetOrder(index);
+		if (o->IsType(OT_REVERSE) || o->IsType(OT_DECOUPLE) || o->IsType(OT_IMPLICIT)) continue;
+
+		return o->IsType(OT_GOTO_STATION) && o->GetDestination() == station &&
+				!o->GetNonStopType().Test(OrderNonStopFlag::NoDestination);
+	}
+	return false;
+}
+
+/**
+ * Decouple: when the current order is a stop at the station the train is still
+ * standing in (for example 'go to A', 'turn around', 'go to A'), stop there
+ * right away instead of driving off and coming back.
+ * @param v Front of the train.
+ * @return true if the train started its stop at the station.
+ */
+static bool TryStopAtCurrentStation(Train *v)
+{
+	if (!v->current_order.IsType(OT_GOTO_STATION)) return false;
+	if (v->cur_speed != 0) return false;
+	if (v->current_order.GetNonStopType().Test(OrderNonStopFlag::NoDestination)) return false;
+
+	StationID station = v->current_order.GetDestination().ToStationID();
+
+	const Train *last = v->Last();
+	bool front_in = IsRailStationTile(v->tile) && GetStationIndex(v->tile) == station;
+	bool last_in = IsRailStationTile(last->tile) && GetStationIndex(last->tile) == station;
+	if (!front_in && !last_in) return false;
+
+	/* A train without power can not drive in, so it would never arrive. */
+	if (v->gcache.cached_power != 0 && !PreviousOrderStopsAt(v, station)) return false;
+
+	v->flags.Reset(VehicleRailFlag::LeavingStation);
+	TrainEnterStation(v, station);
+	return true;
+}
+
 static bool TrainLocoHandler(Train *v, bool mode)
 {
 	/* train has crashed? */
@@ -3960,19 +4375,35 @@ static bool TrainLocoHandler(Train *v, bool mode)
 	if (v->HandleBreakdown()) return true;
 
 	if (v->flags.Test(VehicleRailFlag::Reversing) && v->cur_speed == 0) {
+		/* Decouple: the front may change; stop handling this vehicle for this tick. */
+		if (!mode) return true;
 		ReverseTrainDirection(v);
+		return true;
 	}
 
 	/* exit if train is stopped */
 	if (v->vehstatus.Test(VehState::Stopped) && v->cur_speed == 0) return true;
 
 	bool valid_order = !v->current_order.IsType(OT_NOTHING) && v->current_order.GetType() != OT_CONDITIONAL;
-	if (ProcessOrders(v) && CheckReverseTrain(v)) {
+	bool may_reverse = ProcessOrders(v);
+
+	/* Decouple: 'Turn around' order: do it right where we are. The front
+	 * changes with the push style, so stop handling this vehicle for this tick. */
+	if (v->current_order.IsType(OT_REVERSE)) {
+		ExecuteReverseOrder(v);
+		return true;
+	}
+
+	/* Decouple: next order is the station we are standing in: stop there right away. */
+	if (TryStopAtCurrentStation(v)) return true;
+
+	if (may_reverse && CheckReverseTrain(v)) {
 		v->wait_counter = 0;
 		v->cur_speed = 0;
 		v->subspeed = 0;
 		v->flags.Reset(VehicleRailFlag::LeavingStation);
-		ReverseTrainDirection(v);
+		/* Decouple: turn around in the next pass (the front may change). */
+		v->flags.Set(VehicleRailFlag::Reversing);
 		return true;
 	} else if (v->flags.Test(VehicleRailFlag::LeavingStation)) {
 		/* Try to reserve a path when leaving the station as we
@@ -4010,7 +4441,11 @@ static bool TrainLocoHandler(Train *v, bool mode)
 		if (!turn_around && v->wait_counter % _settings_game.pf.path_backoff_interval != 0 && v->force_proceed == TFP_NONE) return true;
 		if (!TryPathReserve(v)) {
 			/* Still stuck. */
-			if (turn_around) ReverseTrainDirection(v);
+			if (turn_around) {
+				/* Decouple: turn around in the next pass (the front may change). */
+				v->flags.Set(VehicleRailFlag::Reversing);
+				return true;
+			}
 
 			if (v->flags.Test(VehicleRailFlag::Stuck) && v->wait_counter > 2 * _settings_game.pf.wait_for_pbs_path * Ticks::DAY_TICKS) {
 				/* Show message to player. */
@@ -4116,7 +4551,7 @@ bool Train::Tick()
 {
 	this->tick_counter++;
 
-	if (this->IsFrontEngine()) {
+	if (this->IsPrimaryVehicle()) {
 		PerformanceAccumulator framerate(PFE_GL_TRAINS);
 
 		if (!this->vehstatus.Test(VehState::Stopped) || this->cur_speed > 0) this->running_ticks++;
@@ -4125,6 +4560,8 @@ bool Train::Tick()
 
 		if (!TrainLocoHandler(this, false)) return false;
 
+		/* Decouple: the chain may have been flipped (another vehicle is the front now). */
+		if (!this->IsPrimaryVehicle()) return true;
 		return TrainLocoHandler(this, true);
 	} else if (this->IsFreeWagon() && this->vehstatus.Test(VehState::Crashed)) {
 		/* Delete flooded standalone wagon chain */
@@ -4191,7 +4628,7 @@ void Train::OnNewEconomyDay()
 
 	if ((++this->day_counter & 7) == 0) DecreaseVehicleValue(this);
 
-	if (this->IsFrontEngine()) {
+	if (this->IsPrimaryVehicle()) {
 		CheckVehicleBreakdown(this);
 
 		CheckIfTrainNeedsService(this);

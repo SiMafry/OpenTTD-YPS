@@ -58,7 +58,19 @@ enum OrderType : uint8_t {
 	OT_GOTO_WAYPOINT = 6,
 	OT_CONDITIONAL   = 7,
 	OT_IMPLICIT      = 8,
+	/* Decouple patch (numbers as in the original Decouple patch). */
+	OT_GOTO_COUPLE   = 9,  ///< Decouple: go to a waiting train and couple with it.
+	OT_WAIT_COUPLE   = 10, ///< Decouple: wait to be coupled.
+	OT_DECOUPLE      = 11, ///< Decouple: split the train (follows a go to station order).
+	OT_REVERSE       = 12, ///< Decouple: turn the train around where it stands (instant order).
 	OT_END
+};
+
+/** Decouple: how an #OT_REVERSE order turns the train around. */
+enum OrderReverseType : uint8_t {
+	ORT_PUSH       = 0, ///< Flip the whole train; the locomotive stays where it is and pushes.
+	ORT_RUN_AROUND = 1, ///< The locomotive moves to the other end (original OpenTTD reversing).
+	ORT_END,
 };
 
 /**

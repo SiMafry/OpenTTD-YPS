@@ -4810,6 +4810,8 @@ STR_ORDER_GO_TO_NEAREST_DEPOT                                   :Jet do nejbliž
 STR_ORDER_GO_TO_NEAREST_HANGAR                                  :Jet do nejbližšího hangáru
 STR_ORDER_CONDITIONAL                                           :Podmíněné přeskočení příkazu
 STR_ORDER_SHARE                                                 :Sdílet příkazy
+STR_ORDER_REVERSE_PUSH                                          :Otočit (sunout)
+STR_ORDER_REVERSE_RUN_AROUND                                    :Otočit (přepřáhnout lokomotivu)
 STR_ORDERS_GO_TO_TOOLTIP                                        :{BLACK}Vložit nový příkaz před vybraný příkaz nebo na konec seznamu. Ctrl+kliknutí na stanici pro „plně naložit jakýkoliv náklad“, na kontrolní bod pro obrácení nastavení „standardně bez zastávky“, nebo na depo pro „vyrovnání rozestupů“. Kliknutí na jiné vozidlo zkopíruje jeho příkazy, Ctrl+kliknutí příkazy sdílí. Příkaz do depa vypne automatický servis vozidla.
 
 STR_ORDERS_VEH_WITH_SHARED_ORDERS_LIST_TOOLTIP                  :{BLACK}Zobrazit všechny prostředky se stejným jízdním řádem

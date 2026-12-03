@@ -256,6 +256,16 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	inline void ClearFrontEngine() { ClrBit(this->subtype, GVSF_FRONT); }
 
 	/**
+	 * Set front wagon state (decouple: a train with no engine in front).
+	 */
+	inline void SetFrontWagon() { SetBit(this->subtype, GVSF_FRONT_WAGON); }
+
+	/**
+	 * Remove the front wagon state.
+	 */
+	inline void ClearFrontWagon() { ClrBit(this->subtype, GVSF_FRONT_WAGON); }
+
+	/**
 	 * Set a vehicle to be an articulated part.
 	 */
 	inline void SetArticulatedPart() { SetBit(this->subtype, GVSF_ARTICULATED_PART); }
@@ -310,6 +320,12 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	 * @return Returns true if the vehicle is a free wagon.
 	 */
 	inline bool IsFreeWagon() const { return HasBit(this->subtype, GVSF_FREE_WAGON); }
+
+	/**
+	 * Check if the vehicle is a front wagon: first of a train that has no engine in front (decouple).
+	 * @return Returns true if the vehicle is a front wagon.
+	 */
+	inline bool IsFrontWagon() const { return HasBit(this->subtype, GVSF_FRONT_WAGON); }
 
 	/**
 	 * Check if a vehicle is an engine (can be first in a consist).

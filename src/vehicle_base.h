@@ -86,6 +86,7 @@ enum GroundVehicleSubtypeFlags : uint8_t {
 	GVSF_ENGINE           = 3, ///< Engine that can be front engine, but might be placed behind another engine (not used for road vehicles).
 	GVSF_FREE_WAGON       = 4, ///< First in a wagon chain (in depot) (not used for road vehicles).
 	GVSF_MULTIHEADED      = 5, ///< Engine is multiheaded (not used for road vehicles).
+	GVSF_FRONT_WAGON      = 6, ///< Decouple: first of a train without an engine in front (outside depot), primary vehicle.
 };
 
 /** Cached often queried values common to all vehicles. */
@@ -978,6 +979,17 @@ public:
 	}
 
 	/**
+	 * Get the last part of an articulated engine.
+	 * @return Last part of the engine.
+	 */
+	inline const Vehicle *GetLastEnginePart() const
+	{
+		const Vehicle *v = this;
+		while (v->HasArticulatedPart()) v = v->GetNextArticulatedPart();
+		return v;
+	}
+
+	/**
 	 * Get the next real (non-articulated part) vehicle in the consist.
 	 * @return Next vehicle in the consist.
 	 */
@@ -1085,6 +1097,12 @@ struct SpecializedVehicle : public Vehicle {
 	 * @return Last part of the engine.
 	 */
 	inline T *GetLastEnginePart() { return (T *)this->Vehicle::GetLastEnginePart(); }
+
+	/**
+	 * Get the last part of an articulated engine.
+	 * @return Last part of the engine.
+	 */
+	inline const T *GetLastEnginePart() const { return (const T *)this->Vehicle::GetLastEnginePart(); }
 
 	/**
 	 * Get the next real (non-articulated part) vehicle in the consist.

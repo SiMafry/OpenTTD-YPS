@@ -413,6 +413,11 @@ enum SaveLoadVersion : uint16_t {
 	SLV_LOCKS_UNDER_BRIDGES,                ///< 361  PR#14595 Allow locks under bridges.
 	SLV_ENGINE_MULTI_RAILTYPE,              ///< 362  PR#14357 Train engines can have multiple railtypes.
 
+	/* Decouple patch (sigiex port). Far above vanilla, so no vanilla
+	 * version ever reads these savegames as its own. */
+	SLV_DECOUPLE_BASE = 3000,               ///< 3000 Decouple: start of its own savegame versions.
+	SLV_DECOUPLE_REVERSE,                   ///< 3001 Decouple stage 1: real reversing (first engine and parent variables kept per vehicle).
+
 	SL_MAX_VERSION,                         ///< Highest possible saveload version
 };
 

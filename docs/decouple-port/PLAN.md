@@ -50,7 +50,13 @@ order_cmd.cpp ~360, yapf_rail.cpp ~200, vehicle_gui.cpp ~190.
 ## Status
 
 - [x] Branch created from 15.3, reference diffs stored.
-- [ ] Stage 1
+- [x] Stage 1 (sigiex15 0.1.0): reversing by flipping the chain (locomotive
+      stays and pushes), front wagons as primary vehicles, kept NewGRF parent
+      variables (savegame version SLV_DECOUPLE_REVERSE = 3001), "turn around"
+      order (push / run around), "go to A, turn around, go to A" stops at once.
+      AI companies always reverse the original way (their vehicle IDs stay).
+      Savegame versions of this port start at 3000 (SLV_DECOUPLE_BASE), far
+      above vanilla, so no vanilla build reads them as its own.
 - [ ] Stage 2
 - [ ] Stage 3
 - [ ] Stage 4

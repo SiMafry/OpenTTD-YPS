@@ -45,15 +45,19 @@ enum TrainForceProceeding : uint8_t {
 enum class ConsistChangeFlag : uint8_t {
 	Length, ///< Allow vehicles to change length.
 	Capacity, ///< Allow vehicles to change capacity.
+	CheckOnly, ///< Decouple: only check whether the changes would be allowed.
+	Immutable, ///< Decouple: allow vehicles to change their "immutable" NewGRF properties (parent variables kept after reversing).
 };
 
 using ConsistChangeFlags = EnumBitSet<ConsistChangeFlag, uint8_t>;
 
 static constexpr ConsistChangeFlags CCF_TRACK{}; ///< Valid changes while vehicle is driving, and possibly changing tracks.
 static constexpr ConsistChangeFlags CCF_LOADUNLOAD{}; ///< Valid changes while vehicle is loading/unloading.
-static constexpr ConsistChangeFlags CCF_AUTOREFIT{ConsistChangeFlag::Capacity}; ///< Valid changes for autorefitting in stations.
-static constexpr ConsistChangeFlags CCF_REFIT{ConsistChangeFlag::Length, ConsistChangeFlag::Capacity}; ///< Valid changes for refitting in a depot.
-static constexpr ConsistChangeFlags CCF_ARRANGE{ConsistChangeFlag::Length, ConsistChangeFlag::Capacity}; ///< Valid changes for arranging the consist in a depot.
+static constexpr ConsistChangeFlags CCF_AUTOREFIT{ConsistChangeFlag::Capacity, ConsistChangeFlag::Immutable}; ///< Valid changes for autorefitting in stations.
+static constexpr ConsistChangeFlags CCF_REFIT{ConsistChangeFlag::Length, ConsistChangeFlag::Capacity, ConsistChangeFlag::Immutable}; ///< Valid changes for refitting in a depot.
+static constexpr ConsistChangeFlags CCF_ARRANGE{ConsistChangeFlag::Length, ConsistChangeFlag::Capacity, ConsistChangeFlag::Immutable}; ///< Valid changes for arranging the consist in a depot.
+static constexpr ConsistChangeFlags CCF_ARRANGE_STATION{ConsistChangeFlag::Capacity}; ///< Decouple: valid changes for arranging the consist in a station (coupling/decoupling).
+static constexpr ConsistChangeFlags CCF_ARRANGE_CHECK{ConsistChangeFlag::Capacity, ConsistChangeFlag::CheckOnly}; ///< Decouple: check for valid changes for arranging the consist in a station.
 static constexpr ConsistChangeFlags CCF_SAVELOAD{ConsistChangeFlag::Length}; ///< Valid changes when loading a savegame. (Everything that is not stored in the save.)
 
 uint8_t FreightWagonMult(CargoType cargo);
@@ -104,6 +108,14 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 	TrackBits track{};
 	TrainForceProceeding force_proceed{};
 
+	/* Decouple: NewGRF variables of the "parent" (first vehicle) remembered when
+	 * the consist was arranged, so a reversed train (other vehicle in front)
+	 * keeps looking the same. */
+	uint32_t parent_local_id = 0; ///< Parent variable 0xC6 when the consist was arranged.
+	uint32_t parent_cargo_subtype = 0; ///< Parent variable 0xF2 when the consist was arranged.
+	uint32_t parent_consist_cargo = 0; ///< Parent variable 0x42 when the consist was arranged.
+	EngineID first_engine_type = EngineID::Invalid(); ///< Engine the wagon belongs to (for wagon overrides), kept when reversing.
+
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	Train() : GroundVehicleBase() {}
 	/** We want to 'destruct' the right class. */
@@ -115,7 +127,7 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 	void UpdateDeltaXY() override;
 	ExpensesType GetExpenseType(bool income) const override { return income ? EXPENSES_TRAIN_REVENUE : EXPENSES_TRAIN_RUN; }
 	void PlayLeaveStationSound(bool force = false) const override;
-	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
+	bool IsPrimaryVehicle() const override { return this->IsFrontEngine() || this->IsFrontWagon(); }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
 	int GetDisplaySpeed() const override { return this->gcache.last_speed; }
 	int GetDisplayMaxSpeed() const override { return this->vcache.cached_max_speed; }
@@ -135,7 +147,7 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 
 	uint16_t GetCurveSpeedLimit() const;
 
-	void ConsistChanged(ConsistChangeFlags allowed_changes);
+	bool ConsistChanged(ConsistChangeFlags allowed_changes);
 
 	int UpdateSpeed();
 
@@ -177,7 +189,33 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 		 * longer than the part after the center. This means we have to round up the
 		 * length of the next vehicle but may not round the length of the current
 		 * vehicle. */
-		return this->gcache.cached_veh_length / 2 + (this->Next() != nullptr ? this->Next()->gcache.cached_veh_length + 1 : 0) / 2;
+		/* Decouple: a reversed (flipped) vehicle has the longer half the other way round. */
+		int front_d = this->flags.Test(VehicleRailFlag::Flipped) ? (this->gcache.cached_veh_length + 1) / 2 : this->gcache.cached_veh_length / 2;
+		const Train *next = this->Next();
+		int rear_d = 0;
+		if (next != nullptr) {
+			rear_d = next->flags.Test(VehicleRailFlag::Flipped) ? next->gcache.cached_veh_length / 2 : (next->gcache.cached_veh_length + 1) / 2;
+		}
+		return front_d + rear_d;
+	}
+
+	/**
+	 * Decouple: the part of an (articulated) vehicle that carries its engine
+	 * properties. Reversing a train swaps the order of articulated parts, so for
+	 * a flipped vehicle it is the last part.
+	 * @return The main part.
+	 */
+	inline const Train *GetMainArticulatedPart() const
+	{
+		if (!this->flags.Test(VehicleRailFlag::Flipped)) return this->GetFirstEnginePart();
+		return this->GetLastEnginePart();
+	}
+
+	/** @copydoc GetMainArticulatedPart() const */
+	inline Train *GetMainArticulatedPart()
+	{
+		if (!this->flags.Test(VehicleRailFlag::Flipped)) return this->GetFirstEnginePart();
+		return this->GetLastEnginePart();
 	}
 
 	/**
@@ -199,9 +237,10 @@ protected: // These functions should not be called outside acceleration code.
 	{
 		/* Power is not added for articulated parts */
 		if (!this->IsArticulatedPart() && HasPowerOnRail(this->railtypes, GetRailType(this->tile))) {
-			uint16_t power = GetVehicleProperty(this, PROP_TRAIN_POWER, RailVehInfo(this->engine_type)->power);
+			const Train *t = this->GetMainArticulatedPart();
+			uint16_t power = GetVehicleProperty(t, PROP_TRAIN_POWER, RailVehInfo(t->engine_type)->power);
 			/* Halve power for multiheaded parts */
-			if (this->IsMultiheaded()) power /= 2;
+			if (t->IsMultiheaded()) power /= 2;
 			return power;
 		}
 
@@ -232,7 +271,8 @@ protected: // These functions should not be called outside acceleration code.
 
 		/* Vehicle weight is not added for articulated parts. */
 		if (!this->IsArticulatedPart()) {
-			weight += GetVehicleProperty(this, PROP_TRAIN_WEIGHT, RailVehInfo(this->engine_type)->weight);
+			const Train *t = this->GetMainArticulatedPart();
+			weight += GetVehicleProperty(t, PROP_TRAIN_WEIGHT, RailVehInfo(t->engine_type)->weight);
 		}
 
 		/* Powered wagons have extra weight added. */
@@ -255,7 +295,8 @@ protected: // These functions should not be called outside acceleration code.
 	 */
 	inline uint8_t GetTractiveEffort() const
 	{
-		return GetVehicleProperty(this, PROP_TRAIN_TRACTIVE_EFFORT, RailVehInfo(this->engine_type)->tractive_effort);
+		const Train *t = this->GetMainArticulatedPart();
+		return GetVehicleProperty(t, PROP_TRAIN_TRACTIVE_EFFORT, RailVehInfo(t->engine_type)->tractive_effort);
 	}
 
 	/**

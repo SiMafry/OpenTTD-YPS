@@ -1534,7 +1534,7 @@ void VehicleEnterDepot(Vehicle *v)
 			t->wait_counter = 0;
 			t->force_proceed = TFP_NONE;
 			t->flags.Reset(VehicleRailFlag::Reversed);
-			t->ConsistChanged(CCF_ARRANGE);
+			t->ConsistChanged(CCF_ARRANGE_STATION); // Decouple: keep the NewGRF view of a reversed train
 			break;
 		}
 
@@ -2800,7 +2800,7 @@ void Vehicle::ShowVisualEffect() const
 		 * - is entering a station with an order to stop there and its speed is equal to maximum station entering speed
 		 */
 		if (t->flags.Test(VehicleRailFlag::Reversing) ||
-				(IsRailStationTile(t->tile) && t->IsFrontEngine() && t->current_order.ShouldStopAtStation(t, GetStationIndex(t->tile)) &&
+				(IsRailStationTile(t->tile) && t->IsPrimaryVehicle() && t->current_order.ShouldStopAtStation(t, GetStationIndex(t->tile)) &&
 				t->cur_speed >= max_speed)) {
 			return;
 		}

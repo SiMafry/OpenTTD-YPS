@@ -1086,7 +1086,7 @@ struct DepotWindow : Window {
 						} else if (gdvp.wagon == nullptr || gdvp.wagon->index != sel) {
 							this->vehicle_over = VehicleID::Invalid();
 							TrainDepotMoveVehicle(gdvp.wagon, sel, gdvp.head);
-						} else if (gdvp.head != nullptr && gdvp.head->IsFrontEngine()) {
+						} else if (gdvp.head != nullptr && gdvp.head->IsPrimaryVehicle()) {
 							ShowVehicleViewWindow(gdvp.head);
 						}
 					}

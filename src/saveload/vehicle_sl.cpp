@@ -39,7 +39,7 @@ void ConnectMultiheadedTrains()
 	}
 
 	for (Train *v : Train::Iterate()) {
-		if (v->IsFrontEngine() || v->IsFreeWagon()) {
+		if (v->IsFrontEngine() || v->IsFreeWagon() || v->IsFrontWagon()) {
 			/* Two ways to associate multiheaded parts to each other:
 			 * sequential-matching: Trains shall be arranged to look like <..>..<..>..<..>..
 			 * bracket-matching:    Free vehicle chains shall be arranged to look like ..<..<..>..<..>..>..
@@ -53,7 +53,7 @@ void ConnectMultiheadedTrains()
 			 *   This is why two matching strategies are needed.
 			 */
 
-			bool sequential_matching = v->IsFrontEngine();
+			bool sequential_matching = v->IsPrimaryVehicle();
 
 			for (Train *u = v; u != nullptr; u = u->GetNextVehicle()) {
 				if (u->other_multiheaded_part != nullptr) continue; // we already linked this one
@@ -427,9 +427,14 @@ void AfterLoadVehiclesPhase2(bool part_of_load)
 		switch (v->type) {
 			case VEH_TRAIN: {
 				Train *t = Train::From(v);
-				if (t->IsFrontEngine() || t->IsFreeWagon()) {
+				if (t->IsFrontEngine() || t->IsFreeWagon() || t->IsFrontWagon()) {
 					t->gcache.last_speed = t->cur_speed; // update displayed train speed
-					t->ConsistChanged(CCF_SAVELOAD);
+					/* Decouple: older savegames do not have the kept NewGRF view of the vehicles yet. */
+					if (IsSavegameVersionBefore(SLV_DECOUPLE_REVERSE)) {
+						t->ConsistChanged({ConsistChangeFlag::Length, ConsistChangeFlag::Immutable});
+					} else {
+						t->ConsistChanged(CCF_SAVELOAD);
+					}
 				}
 				break;
 			}
@@ -547,7 +552,6 @@ void AfterLoadVehiclesPhase2(bool part_of_load)
 }
 
 bool TrainController(Train *v, Vehicle *nomove, bool reverse = true); // From train_cmd.cpp
-void ReverseTrainDirection(Train *v);
 void ReverseTrainSwapVeh(Train *v, int l, int r);
 
 /** Fixup old train spacing. */
@@ -805,6 +809,12 @@ public:
 		 SLE_CONDVAR(Train, flags,               SLE_UINT16,                 SLV_100, SL_MAX_VERSION),
 		 SLE_CONDVAR(Train, wait_counter,        SLE_UINT16,                 SLV_136, SL_MAX_VERSION),
 		 SLE_CONDVAR(Train, gv_flags,            SLE_UINT16,                 SLV_139, SL_MAX_VERSION),
+
+		/* Decouple */
+		 SLE_CONDVAR(Train, first_engine_type,    SLE_UINT16,                SLV_DECOUPLE_REVERSE, SL_MAX_VERSION),
+		 SLE_CONDVAR(Train, parent_local_id,      SLE_UINT32,                SLV_DECOUPLE_REVERSE, SL_MAX_VERSION),
+		 SLE_CONDVAR(Train, parent_cargo_subtype, SLE_UINT32,                SLV_DECOUPLE_REVERSE, SL_MAX_VERSION),
+		 SLE_CONDVAR(Train, parent_consist_cargo, SLE_UINT32,                SLV_DECOUPLE_REVERSE, SL_MAX_VERSION),
 	};
 	static inline const SaveLoadCompatTable compat_description = _vehicle_train_sl_compat;
 

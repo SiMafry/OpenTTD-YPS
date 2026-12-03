@@ -8,6 +8,7 @@
 /** @file order_cmd.cpp Handling of orders. */
 
 #include "stdafx.h"
+#include "train.h"
 #include "debug.h"
 #include "command_func.h"
 #include "company_func.h"
@@ -117,6 +118,18 @@ void Order::MakeDummy()
 {
 	this->type = OT_DUMMY;
 	this->flags = 0;
+}
+
+/**
+ * Decouple: makes this order a "turn around" order.
+ * @param reverse_type How to turn the train around.
+ */
+void Order::MakeReverse(OrderReverseType reverse_type)
+{
+	this->type = OT_REVERSE;
+	this->flags = 0;
+	this->dest = DestinationID{};
+	this->SetReverseType(reverse_type);
 }
 
 /**
@@ -822,6 +835,12 @@ CommandCost CmdInsertOrder(DoCommandFlags flags, VehicleID veh, VehicleOrderID s
 			}
 			break;
 		}
+
+		case OT_REVERSE:
+			/* Decouple: turn around, trains only. */
+			if (v->type != VEH_TRAIN) return CMD_ERROR;
+			if (new_order.GetReverseType() >= ORT_END) return CMD_ERROR;
+			break;
 
 		default: return CMD_ERROR;
 	}
@@ -1983,7 +2002,8 @@ bool UpdateOrderDest(Vehicle *v, const Order *order, int conditional_depth, bool
 					v->current_order.SetDestination(closest_depot.destination);
 
 					/* If there is no depot in front, reverse automatically (trains only) */
-					if (v->type == VEH_TRAIN && closest_depot.reverse) Command<CMD_REVERSE_TRAIN_DIRECTION>::Do(DoCommandFlag::Execute, v->index, false);
+					/* Decouple: in the train's own handler, as the front of the train may change. */
+					if (v->type == VEH_TRAIN && closest_depot.reverse) Train::From(v)->flags.Set(VehicleRailFlag::Reversing);
 
 					if (v->type == VEH_AIRCRAFT) {
 						Aircraft *a = Aircraft::From(v);

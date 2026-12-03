@@ -332,13 +332,19 @@ static uint8_t MapAircraftMovementAction(const Aircraft *v)
 					default: NOT_REACHED();
 					case 0x00: // count back (away from the engine), starting at this vehicle
 						v = this->self_scope.v;
+						/* Decouple: "back" of a reversed vehicle is the other way in the chain. */
+						if (v->type == VEH_TRAIN && Train::From(v)->flags.Test(VehicleRailFlag::Flipped)) count = -count;
 						break;
 					case 0x01: // count forward (toward the engine), starting at this vehicle
 						v = this->self_scope.v;
-						count = -count;
+						if (v->type != VEH_TRAIN || !Train::From(v)->flags.Test(VehicleRailFlag::Flipped)) count = -count;
 						break;
 					case 0x02: // count back, starting at the engine
 						v = this->parent_scope.v;
+						if (v->type == VEH_TRAIN && Train::From(v)->flags.Test(VehicleRailFlag::Flipped)) {
+							count = -count;
+							v = v->Last();
+						}
 						break;
 					case 0x03: { // count back, starting at the first vehicle in this chain of vehicles with the same ID, as for vehicle variable 41
 						const Vehicle *self = this->self_scope.v;
@@ -409,6 +415,8 @@ static uint32_t PositionHelper(const Vehicle *v, bool consecutive)
 		u = u->Next();
 	}
 
+	/* Decouple: a reversed vehicle counts from the other end. */
+	if (v->type == VEH_TRAIN && Train::From(v)->flags.Test(VehicleRailFlag::Flipped)) std::swap(chain_before, chain_after);
 	return chain_before | chain_after << 8 | (chain_before + chain_after + consecutive) << 16;
 }
 
@@ -594,6 +602,7 @@ static uint32_t VehicleGetVariable(Vehicle *v, const VehicleScopeResolver *objec
 				for (const Vehicle *u = v; u->IsArticulatedPart(); u = u->Previous()) artic_before++;
 				uint8_t artic_after = 0;
 				for (const Vehicle *u = v; u->HasArticulatedPart(); u = u->Next()) artic_after++;
+				if (v->type == VEH_TRAIN && Train::From(v)->flags.Test(VehicleRailFlag::Flipped)) std::swap(artic_before, artic_after);
 				v->grf_cache.position_in_vehicle = artic_before | artic_after << 8;
 				SetBit(v->grf_cache.cache_valid, NCVV_POSITION_IN_VEHICLE);
 			}
@@ -644,11 +653,14 @@ static uint32_t VehicleGetVariable(Vehicle *v, const VehicleScopeResolver *objec
 			 */
 			if (!v->IsGroundVehicle()) return 0;
 
-			const Vehicle *u = v->Move((int8_t)parameter);
+			int8_t move = (int8_t)parameter;
+			/* Decouple: count in the direction the vehicle faces. */
+			if (v->type == VEH_TRAIN && Train::From(v)->flags.Test(VehicleRailFlag::Flipped)) move = -move;
+			const Vehicle *u = v->Move(move);
 			if (u == nullptr) return 0;
 
 			/* Get direction difference. */
-			bool prev = (int8_t)parameter < 0;
+			bool prev = move < 0;
 			uint32_t ret = prev ? DirDifference(u->direction, v->direction) : DirDifference(v->direction, u->direction);
 			if (ret > DIRDIFF_REVERSE) ret |= 0x08;
 
@@ -849,8 +861,9 @@ static uint32_t VehicleGetVariable(Vehicle *v, const VehicleScopeResolver *objec
 		case 0x46: return v->GetEngine()->grf_prop.local_id;
 		case 0x47: return GB(v->GetEngine()->grf_prop.local_id, 8, 8);
 		case 0x48:
-			if (v->type != VEH_TRAIN || v->spritenum != CUSTOM_VEHICLE_SPRITENUM) return v->spritenum;
-			return Train::From(v)->flags.Test(VehicleRailFlag::Flipped) ? CUSTOM_VEHICLE_SPRITENUM_REVERSED : CUSTOM_VEHICLE_SPRITENUM;
+			/* Decouple: a flipped vehicle really faces the other way (the image is
+			 * drawn turned around), so it is not reported as reversed. */
+			return v->spritenum;
 
 		case 0x49: return v->day_counter;
 		case 0x4A: return v->breakdowns_since_last_service;
@@ -1005,7 +1018,38 @@ static uint32_t VehicleGetVariable(Vehicle *v, const VehicleScopeResolver *objec
 		return UINT_MAX;
 	}
 
+	/* Decouple: some parent variables are kept per vehicle from the time the
+	 * consist was arranged, so a reversed train (other vehicle in front) keeps
+	 * looking and behaving the same. */
+	if (this->is_parent && this->v->type == VEH_TRAIN && this->self_v != nullptr && this->self_v->type == VEH_TRAIN) {
+		const Train *t = Train::From(this->self_v);
+		switch (variable) {
+			case 0xC6: return t->parent_local_id;
+			case 0xF2: return t->parent_cargo_subtype;
+			case 0x42: return t->parent_consist_cargo;
+			default: break;
+		}
+	}
+
 	return VehicleGetVariable(const_cast<Vehicle*>(this->v), this, variable, parameter, available);
+}
+
+/**
+ * Decouple: remember the parent variables of a train vehicle that must not
+ * change when the train is reversed. Called when the consist is arranged.
+ * @param v The vehicle (part of a train).
+ */
+void StoreImmutableVariables(Vehicle *v)
+{
+	Train *t = Train::From(v);
+	VehicleResolverObject object(v->engine_type, v, VehicleResolverObject::WO_NONE, false, CBID_NO_CALLBACK);
+	Vehicle *parent = v->First();
+	bool available = true;
+	t->parent_local_id = VehicleGetVariable(parent, &object.parent_scope, 0xC6, 0, available);
+	available = true;
+	t->parent_cargo_subtype = VehicleGetVariable(parent, &object.parent_scope, 0xF2, 0, available);
+	available = true;
+	t->parent_consist_cargo = VehicleGetVariable(parent, &object.parent_scope, 0x42, 0, available);
 }
 
 
@@ -1074,7 +1118,7 @@ VehicleResolverObject::VehicleResolverObject(EngineID engine_type, const Vehicle
 		CallbackID callback, uint32_t callback_param1, uint32_t callback_param2)
 	: SpecializedResolverObject<VehicleRandomTriggers>(GetEngineGrfFile(engine_type), callback, callback_param1, callback_param2),
 	self_scope(*this, engine_type, v, rotor_in_gui),
-	parent_scope(*this, engine_type, ((v != nullptr) ? v->First() : v), rotor_in_gui),
+	parent_scope(*this, engine_type, ((v != nullptr) ? v->First() : v), rotor_in_gui, true, v),
 	relative_scope(*this, engine_type, v, rotor_in_gui),
 	cached_relative_count(0)
 {

@@ -38,7 +38,7 @@ void CcBuildWagon(Commands, const CommandCost &result, VehicleID new_veh_id, uin
 		if (v->type != VEH_TRAIN) continue;
 
 		const Train *t = Train::From(v);
-		if (t->IsFrontEngine() && t->IsStoppedInDepot()) {
+		if (t->IsPrimaryVehicle() && t->IsStoppedInDepot()) {
 			if (found != nullptr) return; // must be exactly one.
 			found = t;
 		}

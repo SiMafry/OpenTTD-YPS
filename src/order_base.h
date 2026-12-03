@@ -79,6 +79,7 @@ public:
 	void MakeLoading(bool ordered);
 	void MakeLeaveStation();
 	void MakeDummy();
+	void MakeReverse(OrderReverseType reverse_type);
 	void MakeConditional(VehicleOrderID order);
 	void MakeImplicit(StationID destination);
 
@@ -104,6 +105,18 @@ public:
 	 * @pre IsType(OT_GOTO_WAYPOINT) || IsType(OT_GOTO_DEPOT) || IsType(OT_GOTO_STATION).
 	 */
 	inline void SetDestination(DestinationID destination) { this->dest = destination; }
+
+	/**
+	 * Decouple: how does this reverse order turn the train around?
+	 * @pre IsType(OT_REVERSE)
+	 */
+	inline OrderReverseType GetReverseType() const { return (OrderReverseType)GB(this->flags, 0, 1); }
+
+	/**
+	 * Decouple: set how this reverse order turns the train around.
+	 * @pre IsType(OT_REVERSE)
+	 */
+	inline void SetReverseType(OrderReverseType reverse_type) { SB(this->flags, 0, 1, reverse_type); }
 
 	/**
 	 * Is this order a refit order.
