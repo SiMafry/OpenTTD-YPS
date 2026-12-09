@@ -19,6 +19,7 @@
 #include "zoom_type.h"
 #include "gfx_layout.h"
 #include "zoom_func.h"
+#include "fileio_func.h"
 
 #include "table/sprites.h"
 #include "table/control_codes.h"
@@ -347,6 +348,15 @@ static void LoadFreeTypeFont(FontSize fs)
 	FT_Error error = FT_New_Face(_library, settings->font, 0, &face);
 
 	if (error != FT_Err_Ok) error = GetFontByFaceName(settings->font, &face);
+
+	/* sigiex: a font file next to the game, in the "data" or "baseset" folder. */
+	if (error != FT_Err_Ok) {
+		char path[MAX_PATH];
+		if (FioFindFullPath(path, lastof(path), BASESET_DIR, settings->font) != NULL ||
+				FioFindFullPath(path, lastof(path), BASE_DIR, settings->font) != NULL) {
+			error = FT_New_Face(_library, path, 0, &face);
+		}
+	}
 
 	if (error == FT_Err_Ok) {
 		DEBUG(freetype, 2, "Requested '%s', using '%s %s'", settings->font, face->family_name, face->style_name);
