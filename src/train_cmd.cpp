@@ -6500,29 +6500,79 @@ static bool TryStopAtCurrentStation(Train *v)
 	return true;
 }
 
+/** Find a vehicle of another (not crashed) train. */
+static Vehicle *OtherTrainEnum(Vehicle *v, void *data)
+{
+	const Train *self = (const Train *)data;
+	if (v->type != VEH_TRAIN || (v->vehstatus & VS_CRASHED)) return NULL;
+	return v->First() == self ? NULL : v;
+}
+
+/**
+ * Is there a vehicle of another train anywhere on the platform \a tile belongs to?
+ * @param self The train asking.
+ * @param tile A rail station tile of the platform.
+ * @return true if another train stands (or drives) on the platform.
+ */
+static bool OtherTrainOnPlatform(const Train *self, TileIndex tile)
+{
+	if (HasVehicleOnPos(tile, (void *)self, &OtherTrainEnum)) return true;
+	TileIndexDiff delta = TileOffsByDiagDir(AxisToDiagDir(GetRailStationAxis(tile)));
+	for (TileIndex t = tile + delta; IsCompatibleTrainStationTile(t, tile); t += delta) {
+		if (HasVehicleOnPos(t, (void *)self, &OtherTrainEnum)) return true;
+	}
+	for (TileIndex t = tile - delta; IsCompatibleTrainStationTile(t, tile); t -= delta) {
+		if (HasVehicleOnPos(t, (void *)self, &OtherTrainEnum)) return true;
+	}
+	return false;
+}
+
 /**
  * Execute a 'wait for decouple' order. The own orders of a coupled group stay
  * at it (see #AdvanceSavedPosition), so after decoupling with "own orders" the
  * part continues here. A train standing here goes on with the next order; when
  * that is the station it is standing in, it stops (or sorts) there right away,
- * although it was the last station visited.
+ * although it was the last station visited, but only once no other train
+ * (e.g. the pusher just decoupled) is on that platform any more.
  * @param v Front of the train; its current order is the 'wait for decouple'.
  */
 static void ExecuteWaitDecoupleOrder(Train *v)
 {
 	assert(v->current_order.IsType(OT_WAIT_DECOUPLE));
+
+	/* Is the next order a stop at the station the train stands in? */
+	const Order *next = NULL;
+	int num = v->GetNumOrders();
+	for (int i = 1; i <= num; i++) {
+		const Order *o = v->GetOrder((v->cur_real_order_index + i) % num);
+		if (o == NULL || o->IsType(OT_IMPLICIT)) continue;
+		next = o;
+		break;
+	}
+	TileIndex platform = INVALID_TILE;
+	if (next != NULL && next->IsType(OT_GOTO_STATION) && v->cur_speed == 0 &&
+			(next->GetNonStopType() & ONSF_NO_STOP_AT_DESTINATION_STATION) == 0) {
+		StationID station = next->GetDestination();
+		const Train *last = v->Last();
+		if (IsRailStationTile(v->tile) && GetStationIndex(v->tile) == station) {
+			platform = v->tile;
+		} else if (IsRailStationTile(last->tile) && GetStationIndex(last->tile) == station) {
+			platform = last->tile;
+		}
+	}
+
+	/* Stop (or sort) only once no other train, e.g. the pusher just
+	 * decoupled, is on the platform any more; until then keep waiting here. */
+	if (platform != INVALID_TILE && OtherTrainOnPlatform(v, platform)) return;
+
 	v->current_order.Free();
 	UpdateVehicleTimetable(v, true);
 	v->IncrementRealOrderIndex();
 	ProcessOrders(v);
 
-	if (!v->current_order.IsType(OT_GOTO_STATION) || v->cur_speed != 0) return;
-	if (v->current_order.GetNonStopType() & ONSF_NO_STOP_AT_DESTINATION_STATION) return;
+	if (platform == INVALID_TILE || !v->current_order.IsType(OT_GOTO_STATION)) return;
 	StationID station = v->current_order.GetDestination();
-	const Train *last = v->Last();
-	bool front_in = IsRailStationTile(v->tile) && GetStationIndex(v->tile) == station;
-	bool last_in = IsRailStationTile(last->tile) && GetStationIndex(last->tile) == station;
-	if (!front_in && !last_in) return;
+	if (GetStationIndex(platform) != station) return;
 
 	ClrBit(v->flags, VRF_LEAVING_STATION);
 	TrainEnterStation(v, station);
