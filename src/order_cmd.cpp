@@ -2360,6 +2360,8 @@ VehicleOrderID ProcessConditionalOrder(const Order *order, const Vehicle *v)
 		default: NOT_REACHED();
 	}
 
+	/* sigiex: never jump past the end of the orders (a 'skip to' broken by an older version). */
+	if (skip_order && order->GetConditionSkipToOrder() >= v->GetNumOrders()) return INVALID_VEH_ORDER_ID;
 	return skip_order ? order->GetConditionSkipToOrder() : (VehicleOrderID)INVALID_VEH_ORDER_ID;
 }
 

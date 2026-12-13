@@ -2919,6 +2919,16 @@ static bool RestoreHardOrders(Train *t, const Train *a, bool skip_wait = true)
 			if (!IsSavedOrderDestinationValid(copy, t->owner)) copy->MakeDummy();
 			InsertOrder(t, copy, index);
 		}
+		/* InsertOrder moves the 'skip to' of conditional orders whenever an
+		 * order is inserted before it; here the list is just built up, so put
+		 * back the targets as they were saved. */
+		const Order *saved = a->hard_orders;
+		for (Order *o = t->GetFirstOrder(); o != NULL && saved != NULL; o = o->next, saved = saved->next) {
+			if (o->IsType(OT_CONDITIONAL) && saved->IsType(OT_CONDITIONAL)) {
+				VehicleOrderID skip = saved->GetConditionSkipToOrder();
+				o->SetConditionSkipToOrder(skip < num ? skip : 0);
+			}
+		}
 	}
 
 	/* Continue after the last place reached: a station, or where it was coupled. */
