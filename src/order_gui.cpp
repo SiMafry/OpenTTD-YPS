@@ -178,6 +178,7 @@ static const StringID _order_goto_dropdown_train[] = {
 	STR_ORDER_REVERSE_PUSH,
 	STR_ORDER_REVERSE_RUN_AROUND,
 	STR_ORDER_COPY_TEMPLATE,
+	STR_ORDER_WAIT_DECOUPLE,
 	INVALID_STRING_ID
 };
 
@@ -428,6 +429,10 @@ void DrawOrderString(const Vehicle *v, const Order *order, int order_index, int 
 			
 		case OT_REVERSE:
 			SetDParam(0, STR_ORDER_REVERSE_PUSH + order->GetReverseType());
+			break;
+
+		case OT_WAIT_DECOUPLE:
+			SetDParam(0, STR_ORDER_WAIT_DECOUPLE);
 			break;
 
 		case OT_DECOUPLE: {
@@ -895,6 +900,13 @@ private:
 		DoCommandP(this->vehicle->tile, this->vehicle->index + (this->OrderGetSel() << 20), order.Pack(), CMD_INSERT_ORDER | CMD_MSG(STR_ERROR_CAN_T_INSERT_NEW_ORDER));
 	}
 	
+	void OrderClick_WaitDecouple()
+	{
+		Order order;
+		order.MakeWaitDecouple();
+		DoCommandP(this->vehicle->tile, this->vehicle->index + (this->OrderGetSel() << 20), order.Pack(), CMD_INSERT_ORDER | CMD_MSG(STR_ERROR_CAN_T_INSERT_NEW_ORDER));
+	}
+
 	void OrderClick_Reverse(OrderReverseType reverse_type)
 	{
 		Order order;
@@ -1702,6 +1714,7 @@ public:
 					case 6: this->OrderClick_Reverse(ORT_PUSH); break;
 					case 7: this->OrderClick_Reverse(ORT_RUN_AROUND); break;
 					case 8: this->OrderClick_Goto(OPOS_TEMPLATE); break;
+					case 9: this->OrderClick_WaitDecouple(); break;
 					default: NOT_REACHED();
 				}
 				break;

@@ -52,6 +52,7 @@ enum OrderType {
 	OT_WAIT_COUPLE  = 10,
 	OT_DECOUPLE     = 11,
 	OT_REVERSE      = 12, ///< Turn the train around where it stands (instant order).
+	OT_WAIT_DECOUPLE = 13, ///< Stop mark: own orders of a coupled group stay here; after decoupling the part continues from here.
 	OT_END
 };
 

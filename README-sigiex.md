@@ -71,6 +71,12 @@ Orders
 - Conditional order "Free platforms in station" (trains): number of
   platforms of a chosen station with no train and no reservation; the
   station is picked by clicking it on the map.
+- "Wait for decouple" order (1.7.14): a stop mark in the own orders of a
+  train. While it is coupled, its saved place in its own orders does not go
+  on past the mark; after decoupling with "Own orders" the part continues
+  from it, and when the next order is the station it stands in, it stops
+  (or sorts) there at once. Automatic decoupling never splits a train of
+  locomotives only (e.g. a pusher pair).
 - Order templates (1.7.10): "Go to" dropdown -> "Copy from template...",
   click any train as the template. A window lists the places its orders
   use (A, B, C, ...: stations, waypoints, depots and the station of a

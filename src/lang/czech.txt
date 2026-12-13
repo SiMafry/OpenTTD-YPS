@@ -3926,6 +3926,7 @@ STR_ORDER_SHARE                                                 :Sdílet příka
 STR_ORDER_REVERSE_PUSH                                          :Otočit (sunout)
 STR_ORDER_REVERSE_RUN_AROUND                                    :Otočit (přepřáhnout lokomotivu)
 STR_ORDER_COPY_TEMPLATE                                         :Kopírovat ze šablony...
+STR_ORDER_WAIT_DECOUPLE                                         :Čekat na odvěšení
 STR_ORDER_TEMPLATE_CAPTION                                      :{WHITE}Kopírovat příkazy: {STRING}{WHITE} ze šablony {STRING}
 STR_ORDER_TEMPLATE_VEHICLE                                      :{VEHICLE}
 STR_ORDER_TEMPLATE_HELP                                         :{BLACK}Klikni na řádek a pak na nové místo v mapě

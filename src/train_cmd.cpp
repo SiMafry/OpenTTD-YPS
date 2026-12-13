@@ -2432,6 +2432,15 @@ uint GetDecoupleVehicleAuto(Train *v)
 	return 1;
 }
 
+/** Does a train consist of locomotives only (no wagons)? */
+static bool IsLocomotivesOnly(const Train *v)
+{
+	for (const Train *t = v; t != NULL; t = t->GetNextVehicle()) {
+		if (!t->IsEngine() && !t->IsRearDualheaded()) return false;
+	}
+	return true;
+}
+
 /**
  * A decouple order with a fixed number of units, but the train is not longer
  * than that: there is nothing to decouple (e.g. the locomotives arriving alone).
@@ -2441,6 +2450,8 @@ static bool NothingToDecouple(Train *v)
 	const Order *decouple_order = v->GetOrder(v->cur_real_order_index + 1);
 	if (decouple_order == NULL || !decouple_order->IsType(OT_DECOUPLE)) return false;
 	uint num_decouple = decouple_order->GetNumDecouple();
+	/* Automatic: locomotives alone (e.g. a pusher pair) are never split. */
+	if (num_decouple == 0) return IsLocomotivesOnly(v);
 	return num_decouple > 0 && CountVehiclesInVehicles(v) <= num_decouple;
 }
 
@@ -2450,6 +2461,8 @@ static Train *GetDecoupleVehicle(Train *v)
 	uint num_decouple = decouple_order->GetNumDecouple();
 	/* Keep that many units: a train that is not longer stays whole. */
 	if (num_decouple > 0 && CountVehiclesInVehicles(v) <= num_decouple) return NULL;
+	/* Automatic: locomotives alone (e.g. a pusher pair) are never split. */
+	if (num_decouple == 0 && IsLocomotivesOnly(v)) return NULL;
 	if (num_decouple == 0) num_decouple = GetDecoupleVehicleAuto(v);
 	Train *ret = v->GetNextVehicle();
 	bool multihead_front = v->IsMultiheaded();
@@ -4374,6 +4387,8 @@ static void AdvanceSavedPosition(const Order *first, VehicleOrderID &index, Stat
 		int at = (index + i) % num;
 		const Order *o = first;
 		for (int j = 0; j < at; j++) o = o->next;
+		/* 'Wait for decouple': the own orders do not go on past it while coupled. */
+		if (o->IsType(OT_WAIT_DECOUPLE)) return;
 		if (!o->IsType(OT_GOTO_STATION)) continue;
 		if (o->GetDestination() == yard) index = at;
 		return; // only the very next station counts
@@ -6447,7 +6462,7 @@ static bool PreviousOrderStopsAt(const Train *v, StationID station)
 		if (index == v->cur_real_order_index) return false;
 
 		const Order *o = v->GetOrder(index);
-		if (o->IsType(OT_REVERSE) || o->IsType(OT_DECOUPLE) || o->IsType(OT_IMPLICIT)) continue;
+		if (o->IsType(OT_REVERSE) || o->IsType(OT_DECOUPLE) || o->IsType(OT_IMPLICIT) || o->IsType(OT_WAIT_DECOUPLE)) continue;
 
 		return o->IsType(OT_GOTO_STATION) && o->GetDestination() == station &&
 				(o->GetNonStopType() & ONSF_NO_STOP_AT_DESTINATION_STATION) == 0;
@@ -6483,6 +6498,34 @@ static bool TryStopAtCurrentStation(Train *v)
 	ClrBit(v->flags, VRF_LEAVING_STATION);
 	TrainEnterStation(v, station);
 	return true;
+}
+
+/**
+ * Execute a 'wait for decouple' order. The own orders of a coupled group stay
+ * at it (see #AdvanceSavedPosition), so after decoupling with "own orders" the
+ * part continues here. A train standing here goes on with the next order; when
+ * that is the station it is standing in, it stops (or sorts) there right away,
+ * although it was the last station visited.
+ * @param v Front of the train; its current order is the 'wait for decouple'.
+ */
+static void ExecuteWaitDecoupleOrder(Train *v)
+{
+	assert(v->current_order.IsType(OT_WAIT_DECOUPLE));
+	v->current_order.Free();
+	UpdateVehicleTimetable(v, true);
+	v->IncrementRealOrderIndex();
+	ProcessOrders(v);
+
+	if (!v->current_order.IsType(OT_GOTO_STATION) || v->cur_speed != 0) return;
+	if (v->current_order.GetNonStopType() & ONSF_NO_STOP_AT_DESTINATION_STATION) return;
+	StationID station = v->current_order.GetDestination();
+	const Train *last = v->Last();
+	bool front_in = IsRailStationTile(v->tile) && GetStationIndex(v->tile) == station;
+	bool last_in = IsRailStationTile(last->tile) && GetStationIndex(last->tile) == station;
+	if (!front_in && !last_in) return;
+
+	ClrBit(v->flags, VRF_LEAVING_STATION);
+	TrainEnterStation(v, station);
 }
 
 /** Data for #TrainBlockingEnum. */
@@ -6713,6 +6756,12 @@ static bool TrainLocoHandler(Train *v, bool mode)
 	 * with the push style, so stop handling this vehicle for this tick. */
 	if (v->current_order.IsType(OT_REVERSE)) {
 		ExecuteReverseOrder(v);
+		return true;
+	}
+
+	/* 'Wait for decouple': go on with the next order (the front may change when it sorts). */
+	if (v->current_order.IsType(OT_WAIT_DECOUPLE)) {
+		ExecuteWaitDecoupleOrder(v);
 		return true;
 	}
 

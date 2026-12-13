@@ -80,6 +80,7 @@ public:
 	void MakeGoToCouple();
 	void MakeWaitCouple();
 	void MakeReverse(OrderReverseType reverse_type);
+	void MakeWaitDecouple();
 	void MakeDummy();
 	void MakeConditional(VehicleOrderID order);
 	void MakeImplicit(StationID destination);

@@ -3875,6 +3875,7 @@ STR_ORDER_WAIT_FOR_COUPLE                                       :Wait for couple
 STR_ORDER_REVERSE_PUSH                                          :Turn around (push)
 STR_ORDER_REVERSE_RUN_AROUND                                    :Turn around (locomotive runs around)
 STR_ORDER_COPY_TEMPLATE                                         :Copy from template...
+STR_ORDER_WAIT_DECOUPLE                                         :Wait for decouple
 STR_ORDER_TEMPLATE_CAPTION                                      :{WHITE}Copy orders: {STRING1}{WHITE} from template {STRING1}
 STR_ORDER_TEMPLATE_VEHICLE                                      :{VEHICLE}
 STR_ORDER_TEMPLATE_HELP                                         :{BLACK}Click a row, then click the new place on the map

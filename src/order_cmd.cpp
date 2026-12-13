@@ -162,6 +162,13 @@ void Order::MakeWaitCouple()
  * Makes this order a Reverse order.
  * @param reverse_type how to turn the train around.
  */
+void Order::MakeWaitDecouple()
+{
+	this->type = OT_WAIT_DECOUPLE;
+	this->flags = 0;
+	this->dest = 0;
+}
+
 void Order::MakeReverse(OrderReverseType reverse_type)
 {
 	this->type = OT_REVERSE;
@@ -959,6 +966,13 @@ static CommandCost CmdInsertOrderImpl(TileIndex tile, DoCommandFlag flags, uint3
 		
 		case OT_DECOUPLE: {
 			// TODO check for previous order to be station with decouple
+			break;
+		}
+
+		case OT_WAIT_DECOUPLE: {
+			if (v->type != VEH_TRAIN) return CMD_ERROR;
+			/* No destination or flags. */
+			if (new_order.Pack() != (uint32)OT_WAIT_DECOUPLE) return CMD_ERROR;
 			break;
 		}
 
