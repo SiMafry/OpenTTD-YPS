@@ -2532,6 +2532,12 @@ bool ProcessOrders(Vehicle *v)
 		v->IncrementImplicitOrderIndex();
 	}
 
+	/* sigiex: a train whose order list changed (coupling, decoupling, wagon
+	 * groups) may be left with an order index past its orders; continue at its
+	 * real order instead of crashing. */
+	if (v->cur_real_order_index != 0 && v->cur_real_order_index >= v->GetNumOrders()) v->cur_real_order_index = 0;
+	if (v->cur_implicit_order_index != 0 && v->cur_implicit_order_index >= v->GetNumOrders()) v->cur_implicit_order_index = v->cur_real_order_index;
+
 	/* Get the current order */
 	assert(v->cur_implicit_order_index == 0 || v->cur_implicit_order_index < v->GetNumOrders());
 	v->UpdateRealOrderIndex();

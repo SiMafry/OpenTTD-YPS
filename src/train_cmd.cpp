@@ -3017,6 +3017,9 @@ void SplitOrders(Train *v, Train *u, DecoupleLoad &load_trains)
 	if (v != u) {
 		first_src = PartLeaderGroup(v->Last(), false);
 		second_src = PartLeaderGroup(u, true);
+		/* The second part is a new train: no order index left over from an earlier life as a train. */
+		u->cur_real_order_index = 0;
+		u->cur_implicit_order_index = 0;
 	}
 
 	if (v != u) {
