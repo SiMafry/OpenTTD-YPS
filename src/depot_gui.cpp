@@ -351,13 +351,28 @@ struct DepotWindow : Window {
 			diff_x = WD_FRAMERECT_LEFT;
 			diff_y = FONT_HEIGHT_NORMAL + WD_PAR_VSEP_NORMAL;
 		}
-		int text_left  = rtl ? right - this->header_width - 1 : left + diff_x;
-		int text_right = rtl ? right - diff_x : left + this->header_width - 1;
+		int text_left  = rtl ? right - this->header_width - 1 + this->load_width : left + diff_x;
+		int text_right = rtl ? right - diff_x : left + this->header_width - 1 - this->load_width;
 
 		if (free_wagon) {
 			DrawString(text_left, text_right, y + 2, STR_DEPOT_NO_ENGINE);
 		} else {
 			DrawSprite((v->vehstatus & VS_STOPPED) ? SPR_FLAG_VEH_STOPPED : SPR_FLAG_VEH_RUNNING, PAL_NONE, rtl ? right - this->flag_width : left + WD_FRAMERECT_LEFT, y + diff_y);
+
+			/* sigiex: load indicator: red = empty, yellow = partly loaded, green = full. */
+			if (v->type == VEH_TRAIN && this->load_width > 0) {
+				uint cap = 0, load = 0;
+				for (const Vehicle *u = v; u != NULL; u = u->Next()) {
+					cap += u->cargo_cap;
+					load += u->cargo.StoredCount();
+				}
+				if (cap > 0) {
+					PaletteID pal = load == 0 ? PALETTE_TO_RED : (load >= cap ? PALETTE_TO_GREEN : PALETTE_TO_YELLOW);
+					Dimension d = GetSpriteSize(SPR_BLOT);
+					int bx = rtl ? right - this->header_width + WD_FRAMERECT_RIGHT : left + this->header_width - this->load_width + WD_FRAMERECT_LEFT;
+					DrawSprite(SPR_BLOT, pal, bx, y + (this->resize.step_height - d.height) / 2);
+				}
+			}
 
 			SetDParam(0, v->unitnumber);
 			DrawString(text_left, text_right, y + 2, ((uint16)(v->max_age - DAYS_IN_LEAP_YEAR) >= v->age) || (v->type == VEH_TRAIN && Train::From(v)->IsFrontWagon()) ? STR_BLACK_COMMA : STR_RED_COMMA);
@@ -647,6 +662,7 @@ struct DepotWindow : Window {
 
 	uint count_width;
 	uint header_width;
+	uint load_width;   ///< sigiex: width of the load indicator (trains), 0 if none.
 	uint flag_width;
 	uint flag_height;
 
@@ -670,9 +686,12 @@ struct DepotWindow : Window {
 				this->flag_width  = UnScaleGUI(spr->width) + WD_FRAMERECT_RIGHT;
 				this->flag_height = UnScaleGUI(spr->height);
 
+				/* sigiex: load indicator (coloured dot) between unit number and train. */
+				this->load_width = (this->type == VEH_TRAIN) ? GetSpriteSize(SPR_BLOT).width + WD_FRAMERECT_LEFT + WD_FRAMERECT_RIGHT : 0;
+
 				if (this->type == VEH_TRAIN || this->type == VEH_ROAD) {
 					min_height = max<uint>(unumber.height + WD_MATRIX_TOP, UnScaleGUI(spr->height));
-					this->header_width = unumber.width + this->flag_width + WD_FRAMERECT_LEFT;
+					this->header_width = unumber.width + this->flag_width + WD_FRAMERECT_LEFT + this->load_width;
 				} else {
 					min_height = unumber.height + UnScaleGUI(spr->height) + WD_MATRIX_TOP + WD_PAR_VSEP_NORMAL + WD_MATRIX_BOTTOM;
 					this->header_width = max<uint>(unumber.width, this->flag_width) + WD_FRAMERECT_RIGHT;
