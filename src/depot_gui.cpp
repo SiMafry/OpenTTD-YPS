@@ -359,7 +359,7 @@ struct DepotWindow : Window {
 		} else {
 			DrawSprite((v->vehstatus & VS_STOPPED) ? SPR_FLAG_VEH_STOPPED : SPR_FLAG_VEH_RUNNING, PAL_NONE, rtl ? right - this->flag_width : left + WD_FRAMERECT_LEFT, y + diff_y);
 
-			/* sigiex: load indicator: red = empty, yellow = partly loaded, green = full. */
+			/* sigiex: load indicator: green = empty, yellow = partly loaded, red = full. */
 			if (v->type == VEH_TRAIN && this->load_width > 0) {
 				uint cap = 0, load = 0;
 				for (const Vehicle *u = v; u != NULL; u = u->Next()) {
@@ -367,7 +367,7 @@ struct DepotWindow : Window {
 					load += u->cargo.StoredCount();
 				}
 				if (cap > 0) {
-					PaletteID pal = load == 0 ? PALETTE_TO_RED : (load >= cap ? PALETTE_TO_GREEN : PALETTE_TO_YELLOW);
+					PaletteID pal = load == 0 ? PALETTE_TO_GREEN : (load >= cap ? PALETTE_TO_RED : PALETTE_TO_YELLOW);
 					Dimension d = GetSpriteSize(SPR_BLOT);
 					int bx = rtl ? right - this->header_width + WD_FRAMERECT_RIGHT : left + this->header_width - this->load_width + WD_FRAMERECT_LEFT;
 					DrawSprite(SPR_BLOT, pal, bx, y + (this->resize.step_height - d.height) / 2);
