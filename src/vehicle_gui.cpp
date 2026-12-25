@@ -2812,6 +2812,14 @@ public:
 					break;
 				}
 				
+				case OT_WAIT_TIME: {
+					uint total = v->current_order.GetWaitTimeDays() * DAY_TICKS;
+					uint left = v->current_order_time < total ? total - v->current_order_time : 0;
+					SetDParam(0, CeilDiv(left, DAY_TICKS));
+					str = STR_VEHICLE_STATUS_WAITING_TIME;
+					break;
+				}
+
 				case OT_WAIT_COUPLE:
 					assert(v->type == VEH_TRAIN);
 					if (TrainFitStation(Train::From(v))) {

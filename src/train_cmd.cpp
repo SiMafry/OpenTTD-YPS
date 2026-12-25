@@ -6462,7 +6462,7 @@ static bool PreviousOrderStopsAt(const Train *v, StationID station)
 		if (index == v->cur_real_order_index) return false;
 
 		const Order *o = v->GetOrder(index);
-		if (o->IsType(OT_REVERSE) || o->IsType(OT_DECOUPLE) || o->IsType(OT_IMPLICIT) || o->IsType(OT_WAIT_DECOUPLE)) continue;
+		if (o->IsType(OT_REVERSE) || o->IsType(OT_DECOUPLE) || o->IsType(OT_IMPLICIT) || o->IsType(OT_WAIT_DECOUPLE) || o->IsType(OT_WAIT_TIME)) continue;
 
 		return o->IsType(OT_GOTO_STATION) && o->GetDestination() == station &&
 				(o->GetNonStopType() & ONSF_NO_STOP_AT_DESTINATION_STATION) == 0;
@@ -6576,6 +6576,29 @@ static void ExecuteWaitDecoupleOrder(Train *v)
 
 	ClrBit(v->flags, VRF_LEAVING_STATION);
 	TrainEnterStation(v, station);
+}
+
+/**
+ * Execute a 'wait' order: the train stands where it is for the given number
+ * of days (counted from when the order became current), then goes on with
+ * the next order.
+ * @param v Front of the train; its current order is the 'wait'.
+ */
+static void ExecuteWaitTimeOrder(Train *v)
+{
+	assert(v->current_order.IsType(OT_WAIT_TIME));
+
+	if (v->current_order_time < v->current_order.GetWaitTimeDays() * DAY_TICKS) {
+		v->cur_speed = 0;
+		v->subspeed = 0;
+		return;
+	}
+
+	v->current_order.Free();
+	UpdateVehicleTimetable(v, true);
+	v->IncrementRealOrderIndex();
+	ProcessOrders(v);
+	SetWindowDirty(WC_VEHICLE_VIEW, v->index);
 }
 
 /** Data for #TrainBlockingEnum. */
@@ -6812,6 +6835,12 @@ static bool TrainLocoHandler(Train *v, bool mode)
 	/* 'Wait for decouple': go on with the next order (the front may change when it sorts). */
 	if (v->current_order.IsType(OT_WAIT_DECOUPLE)) {
 		ExecuteWaitDecoupleOrder(v);
+		return true;
+	}
+
+	/* 'Wait': stand here for the given days, then go on with the next order. */
+	if (v->current_order.IsType(OT_WAIT_TIME)) {
+		ExecuteWaitTimeOrder(v);
 		return true;
 	}
 

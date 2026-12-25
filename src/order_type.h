@@ -53,6 +53,7 @@ enum OrderType {
 	OT_DECOUPLE     = 11,
 	OT_REVERSE      = 12, ///< Turn the train around where it stands (instant order).
 	OT_WAIT_DECOUPLE = 13, ///< Stop mark: own orders of a coupled group stay here; after decoupling the part continues from here.
+	OT_WAIT_TIME     = 14, ///< Stand where the train is for a number of days (kept in the destination field).
 	OT_END
 };
 
@@ -205,6 +206,7 @@ enum ModifyOrderFlags {
 	MOF_COUPLE_MAX_WAIT, ///< Go to couple: give up after this many days.
 	MOF_COND_STATION,    ///< Conditional order: the station whose free platforms are counted.
 	MOF_DESTINATION,     ///< Change the destination of a go to station/waypoint/depot order (order templates).
+	MOF_WAIT_TIME,       ///< Change the number of days of a 'wait' order.
 	MOF_END
 };
 template <> struct EnumPropsT<ModifyOrderFlags> : MakeEnumPropsT<ModifyOrderFlags, byte, MOF_NON_STOP, MOF_END, MOF_END, 8> {};

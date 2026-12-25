@@ -77,6 +77,10 @@ Orders
   from it, and when the next order is the station it stands in, it stops
   (or sorts) there at once. Automatic decoupling never splits a train of
   locomotives only (e.g. a pusher pair).
+- "Wait (days)" order (1.7.18): the train stands where it is for the given
+  number of days (1 - 999), then goes on with the next order. Nothing
+  couples to it (only "Wait for couple" trains are couple targets).
+  The days can be changed with the "Days to wait" button.
 - Order templates (1.7.10): "Go to" dropdown -> "Copy from template...",
   click any train as the template. A window lists the places its orders
   use (A, B, C, ...: stations, waypoints, depots and the station of a

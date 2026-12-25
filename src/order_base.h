@@ -81,6 +81,9 @@ public:
 	void MakeWaitCouple();
 	void MakeReverse(OrderReverseType reverse_type);
 	void MakeWaitDecouple();
+	void MakeWaitTime(uint days);
+	/** Days to wait of an #OT_WAIT_TIME order. */
+	inline uint GetWaitTimeDays() const { return this->dest; }
 	void MakeDummy();
 	void MakeConditional(VehicleOrderID order);
 	void MakeImplicit(StationID destination);

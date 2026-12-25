@@ -179,6 +179,7 @@ static const StringID _order_goto_dropdown_train[] = {
 	STR_ORDER_REVERSE_RUN_AROUND,
 	STR_ORDER_COPY_TEMPLATE,
 	STR_ORDER_WAIT_DECOUPLE,
+	STR_ORDER_WAIT_TIME,
 	INVALID_STRING_ID
 };
 
@@ -435,6 +436,11 @@ void DrawOrderString(const Vehicle *v, const Order *order, int order_index, int 
 			SetDParam(0, STR_ORDER_WAIT_DECOUPLE);
 			break;
 
+		case OT_WAIT_TIME:
+			SetDParam(0, STR_ORDER_WAIT_TIME_DETAILS);
+			SetDParam(1, order->GetWaitTimeDays());
+			break;
+
 		case OT_DECOUPLE: {
 			if (order->GetDecoupleSort()) {
 				if (order->HasCoupleCargoType()) {
@@ -606,6 +612,7 @@ private:
 		DP_GROUNDVEHICLE_ROW_CONDITIONAL = 1, ///< Display the row for conditional orders in the top row of the train/rv order window.
 		DP_GROUNDVEHICLE_ROW_COUPLE      = 2, ///< Display the row for couple orders in the top row of the train order window.
 		DP_GROUNDVEHICLE_ROW_DECOUPLE    = 3, ///< Display the row for decouple options of decouple flagged order of the train order window.
+		DP_GROUNDVEHICLE_ROW_WAIT_TIME   = 4, ///< Display the row for the days of a 'wait' order of the train order window.
 
 		/* WID_O_SEL_TOP_LEFT */
 		DP_LEFT_LOAD       = 0, ///< Display 'load' in the left button of the top row of the train/rv order window.
@@ -633,6 +640,7 @@ private:
 	int selected_order;
 	VehicleOrderID order_over;         ///< Order over which another order is dragged, \c INVALID_VEH_ORDER_ID if none.
 	int query_widget;                  ///< Widget whose value query is open.
+	bool wait_time_insert;             ///< The open WID_O_WAIT_TIME query inserts a new 'wait' order (else it changes the selected one).
 	OrderPlaceObjectState goto_type;
 	const Vehicle *vehicle; ///< Vehicle owning the orders being displayed and manipulated.
 	Scrollbar *vscroll;
@@ -907,6 +915,14 @@ private:
 		DoCommandP(this->vehicle->tile, this->vehicle->index + (this->OrderGetSel() << 20), order.Pack(), CMD_INSERT_ORDER | CMD_MSG(STR_ERROR_CAN_T_INSERT_NEW_ORDER));
 	}
 
+	void OrderClick_WaitTime()
+	{
+		SetDParam(0, 1);
+		this->query_widget = WID_O_WAIT_TIME;
+		this->wait_time_insert = true;
+		ShowQueryString(STR_JUST_INT, STR_ORDER_WAIT_TIME_CAPT, 4, this, CS_NUMERAL, QSF_NONE);
+	}
+
 	void OrderClick_Reverse(OrderReverseType reverse_type)
 	{
 		Order order;
@@ -978,6 +994,7 @@ public:
 		this->selected_order = -1;
 		this->order_over = INVALID_VEH_ORDER_ID;
 		this->query_widget = -1;
+		this->wait_time_insert = false;
 		this->goto_type = OPOS_NONE;
 		this->owner = v->owner;
 
@@ -1272,6 +1289,13 @@ public:
 					this->DisableWidget(WID_O_DECOUPLE);
 					break;
 				}
+
+				case OT_WAIT_TIME:
+					assert(this->vehicle->type == VEH_TRAIN);
+					train_row_sel->SetDisplayedPlane(DP_GROUNDVEHICLE_ROW_WAIT_TIME);
+					this->DisableWidget(WID_O_NON_STOP);
+					this->DisableWidget(WID_O_DECOUPLE);
+					break;
 
 				case OT_DECOUPLE: {
 					assert(this->vehicle->type == VEH_TRAIN);
@@ -1611,6 +1635,16 @@ public:
 				break;
 			}
 
+			case WID_O_WAIT_TIME: {
+				const Order *order = this->vehicle->GetOrder(this->OrderGetSel());
+				if (order == NULL || !order->IsType(OT_WAIT_TIME)) break;
+				SetDParam(0, order->GetWaitTimeDays());
+				this->query_widget = WID_O_WAIT_TIME;
+				this->wait_time_insert = false;
+				ShowQueryString(STR_JUST_INT, STR_ORDER_WAIT_TIME_CAPT, 4, this, CS_NUMERAL, QSF_NONE);
+				break;
+			}
+
 			case WID_O_COUPLE_MAX_WAIT: {
 				const Order *order = this->vehicle->GetOrder(this->OrderGetSel());
 				if (order == NULL || !order->IsType(OT_GOTO_COUPLE)) break;
@@ -1662,6 +1696,17 @@ public:
 		if (!StrEmpty(str)) {
 			VehicleOrderID sel = this->OrderGetSel();
 			uint value = atoi(str);
+			if (query_widget == WID_O_WAIT_TIME) {
+				value = Clamp(value, 1, 999);
+				if (this->wait_time_insert) {
+					Order order;
+					order.MakeWaitTime(value);
+					DoCommandP(this->vehicle->tile, this->vehicle->index + (sel << 20), order.Pack(), CMD_INSERT_ORDER | CMD_MSG(STR_ERROR_CAN_T_INSERT_NEW_ORDER));
+				} else if (this->vehicle->GetOrder(sel) != NULL && this->vehicle->GetOrder(sel)->IsType(OT_WAIT_TIME)) {
+					DoCommandP(this->vehicle->tile, this->vehicle->index + (sel << 20), MOF_WAIT_TIME | value << 8, CMD_MODIFY_ORDER | CMD_MSG(STR_ERROR_CAN_T_MODIFY_THIS_ORDER));
+				}
+				return;
+			}
 			if (this->vehicle->GetOrder(sel) == NULL) return;
 			if (query_widget == WID_O_COUPLE_MAX_WAIT && this->vehicle->GetOrder(sel)->IsType(OT_GOTO_COUPLE)) {
 				DoCommandP(this->vehicle->tile, this->vehicle->index + (sel << 20), MOF_COUPLE_MAX_WAIT | Clamp(value, 0, 31) << 8, CMD_MODIFY_ORDER | CMD_MSG(STR_ERROR_CAN_T_MODIFY_THIS_ORDER));
@@ -1715,6 +1760,7 @@ public:
 					case 7: this->OrderClick_Reverse(ORT_RUN_AROUND); break;
 					case 8: this->OrderClick_Goto(OPOS_TEMPLATE); break;
 					case 9: this->OrderClick_WaitDecouple(); break;
+					case 10: this->OrderClick_WaitTime(); break;
 					default: NOT_REACHED();
 				}
 				break;
@@ -1993,6 +2039,10 @@ static const NWidgetPart _nested_orders_train_widgets[] = {
 															SetDataTip(STR_ORDER_DECOUPLE_SORT_BUTTON, STR_ORDER_DECOUPLE_SORT_TOOLTIP), SetResize(1, 0),
 				NWidget(WWT_TEXTBTN, COLOUR_GREY, WID_O_DECOUPLE_CARGO), SetMinimalSize(93, 12), SetFill(1, 0),
 															SetDataTip(STR_ORDER_DECOUPLE_CARGO_BUTTON, STR_ORDER_DECOUPLE_CARGO_TOOLTIP), SetResize(1, 0),
+			EndContainer(),
+			NWidget(NWID_HORIZONTAL, NC_EQUALSIZE),
+				NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_O_WAIT_TIME), SetMinimalSize(93, 12), SetFill(1, 0),
+															SetDataTip(STR_ORDER_WAIT_TIME_BUTTON, STR_ORDER_WAIT_TIME_TOOLTIP), SetResize(1, 0),
 			EndContainer(),
 		EndContainer(),
 		NWidget(WWT_PUSHIMGBTN, COLOUR_GREY, WID_O_SHARED_ORDER_LIST), SetMinimalSize(12, 12), SetDataTip(SPR_SHARED_ORDERS_ICON, STR_ORDERS_VEH_WITH_SHARED_ORDERS_LIST_TOOLTIP),

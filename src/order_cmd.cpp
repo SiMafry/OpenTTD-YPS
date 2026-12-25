@@ -169,6 +169,17 @@ void Order::MakeWaitDecouple()
 	this->dest = 0;
 }
 
+/**
+ * Makes this order a 'wait' order: stand where the train is for some days.
+ * @param days How many days to wait.
+ */
+void Order::MakeWaitTime(uint days)
+{
+	this->type = OT_WAIT_TIME;
+	this->flags = 0;
+	this->dest = days;
+}
+
 void Order::MakeReverse(OrderReverseType reverse_type)
 {
 	this->type = OT_REVERSE;
@@ -976,6 +987,14 @@ static CommandCost CmdInsertOrderImpl(TileIndex tile, DoCommandFlag flags, uint3
 			break;
 		}
 
+		case OT_WAIT_TIME: {
+			if (v->type != VEH_TRAIN) return CMD_ERROR;
+			/* Only the number of days; no flags. */
+			if (new_order.GetWaitTimeDays() < 1 || new_order.GetWaitTimeDays() > 999) return CMD_ERROR;
+			if (GB(new_order.Pack(), 8, 8) != 0) return CMD_ERROR;
+			break;
+		}
+
 		case OT_REVERSE: {
 			if (v->type != VEH_TRAIN) return CMD_ERROR;
 			if (new_order.GetReverseType() >= ORT_END) return CMD_ERROR;
@@ -1460,6 +1479,10 @@ static CommandCost CmdModifyOrderImpl(TileIndex tile, DoCommandFlag flags, uint3
 			if (mof != MOF_COUPLE_LOAD && mof != MOF_COUPLE_CARGO && mof != MOF_COUPLE_VALUE && mof != MOF_COUPLE_SAME_DEST && mof != MOF_COUPLE_MAX_WAIT) return CMD_ERROR;
 			break;
 
+		case OT_WAIT_TIME:
+			if (mof != MOF_WAIT_TIME) return CMD_ERROR;
+			break;
+
 		case OT_DECOUPLE:
 			if (mof != MOF_FIRST_ORDERS && mof != MOF_SECOND_ORDERS && mof != MOF_DECOUPLE_VALUE && mof != MOF_DECOUPLE_SORT && mof != MOF_COUPLE_CARGO) return CMD_ERROR;
 			break;
@@ -1625,6 +1648,10 @@ static CommandCost CmdModifyOrderImpl(TileIndex tile, DoCommandFlag flags, uint3
 			if (data > 31) return CMD_ERROR;
 			break;
 
+		case MOF_WAIT_TIME:
+			if (data < 1 || data > 999) return CMD_ERROR;
+			break;
+
 		case MOF_DECOUPLE_SORT: // 0: no, 1: sort, 2: sort and wait for load
 			if (data > 2) return CMD_ERROR;
 			break;
@@ -1771,6 +1798,10 @@ static CommandCost CmdModifyOrderImpl(TileIndex tile, DoCommandFlag flags, uint3
 
 			case MOF_COUPLE_MAX_WAIT:
 				order->SetCoupleMaxWait(data);
+				break;
+
+			case MOF_WAIT_TIME:
+				order->SetDestination(data);
 				break;
 
 			case MOF_DECOUPLE_SORT:
@@ -2586,9 +2617,12 @@ bool ProcessOrders(Vehicle *v)
 
 	/* Otherwise set it, and determine the destination tile. */
 	bool was_couple = v->current_order.IsType(OT_GOTO_COUPLE);
+	bool was_wait = v->current_order.IsType(OT_WAIT_TIME);
 	v->current_order = *order;
 	/* Go to couple with a time limit: count from now. */
 	if (order->IsType(OT_GOTO_COUPLE) && !was_couple) v->current_order_time = 0;
+	/* 'Wait' order: count the days from now. */
+	if (order->IsType(OT_WAIT_TIME) && !was_wait) v->current_order_time = 0;
 
 	InvalidateVehicleOrder(v, VIWD_MODIFY_ORDERS);
 	switch (v->type) {
